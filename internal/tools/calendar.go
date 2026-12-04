@@ -16,9 +16,18 @@ const calendarMaxList = 100
 
 // parseWhen accepts an RFC3339 timestamp or a bare YYYY-MM-DD date (all-day).
 func parseWhen(s string) (time.Time, bool, error) {
+	return parseWhenIn(s, time.Local)
+}
+
+// parseWhenIn accepts a date, an RFC3339 timestamp, or a local timestamp
+// without an offset (interpreted in loc).
+func parseWhenIn(s string, loc *time.Location) (time.Time, bool, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return time.Time{}, false, errors.New("a date/time is required")
+	}
+	if loc == nil {
+		loc = time.UTC
 	}
 	if len(s) == len("2006-01-02") && s[4] == '-' && s[7] == '-' {
 		t, err := time.ParseInLocation("2006-01-02", s, time.UTC)
@@ -27,11 +36,28 @@ func parseWhen(s string) (time.Time, bool, error) {
 		}
 		return t, true, nil
 	}
-	t, err := time.Parse(time.RFC3339, s)
-	if err != nil {
-		return time.Time{}, false, fmt.Errorf("expected an RFC3339 timestamp or YYYY-MM-DD date, got %q", s)
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t, false, nil
 	}
-	return t, false, nil
+	for _, layout := range []string{"2006-01-02T15:04:05", "2006-01-02T15:04"} {
+		if t, err := time.ParseInLocation(layout, s, loc); err == nil {
+			return t, false, nil
+		}
+	}
+	return time.Time{}, false, fmt.Errorf("expected an RFC3339 timestamp, a local timestamp, or YYYY-MM-DD date, got %q", s)
+}
+
+// parseZone resolves an IANA timezone name; empty means the server's local zone.
+func parseZone(name string) (*time.Location, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return time.Local, nil
+	}
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		return nil, fmt.Errorf("timezone: unknown zone %q", name)
+	}
+	return loc, nil
 }
 
 // formatEvent renders one event as a compact line for the model.
@@ -220,11 +246,15 @@ func (t *CalendarCreateTool) Run(ctx context.Context, args json.RawMessage) (str
 	if strings.TrimSpace(in.Title) == "" {
 		return "", errors.New("title is required")
 	}
-	start, startAllDay, err := parseWhen(in.Start)
+	loc, err := parseZone(in.TimeZone)
+	if err != nil {
+		return "", err
+	}
+	start, startAllDay, err := parseWhenIn(in.Start, loc)
 	if err != nil {
 		return "", fmt.Errorf("start: %w", err)
 	}
-	end, endAllDay, err := parseWhen(in.End)
+	end, endAllDay, err := parseWhenIn(in.End, loc)
 	if err != nil {
 		return "", fmt.Errorf("end: %w", err)
 	}
@@ -340,15 +370,19 @@ func (t *CalendarUpdateTool) Run(ctx context.Context, args json.RawMessage) (str
 	if in.AllDay != nil {
 		ev.AllDay = *in.AllDay
 	}
+	loc, err := parseZone(ev.TimeZone)
+	if err != nil {
+		return "", err
+	}
 	if in.Start != nil {
-		start, _, err := parseWhen(*in.Start)
+		start, _, err := parseWhenIn(*in.Start, loc)
 		if err != nil {
 			return "", fmt.Errorf("start: %w", err)
 		}
 		ev.Start = start
 	}
 	if in.End != nil {
-		end, _, err := parseWhen(*in.End)
+		end, _, err := parseWhenIn(*in.End, loc)
 		if err != nil {
 			return "", fmt.Errorf("end: %w", err)
 		}

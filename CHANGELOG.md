@@ -6,6 +6,13 @@ All notable changes to MyOGChat. Releases are tagged on `main`; each one ships a
 
 ## Unreleased
 
+### Fixed
+
+- **Google event writes rejected with HTTP 400**: the Calendar API body sent
+  both `date` and `dateTime` (one empty) for every start/end, and the tools
+  rejected local datetimes such as `2026-12-08T18:00:00`. Empty shapes are now
+  omitted, and offset-less timestamps are accepted in the event's timezone.
+
 ### Added
 
 - **Google Calendar writes + Google Tasks** ([`docs/3.3-calendar.md`](docs/3.3-calendar.md)):

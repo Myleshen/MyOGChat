@@ -192,6 +192,10 @@ func TestParseWhen(t *testing.T) {
 	if err != nil || allDay || !tm.Equal(time.Date(2026, 5, 1, 9, 0, 0, 0, time.UTC)) {
 		t.Errorf("rfc3339: %v allDay=%v err=%v", tm, allDay, err)
 	}
+	tm, allDay, err = parseWhenIn("2026-05-01T10:00:00", time.UTC)
+	if err != nil || allDay || !tm.Equal(time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)) {
+		t.Errorf("local timestamp: %v allDay=%v err=%v", tm, allDay, err)
+	}
 	if _, _, err := parseWhen("not-a-date"); err == nil {
 		t.Error("expected error")
 	}
