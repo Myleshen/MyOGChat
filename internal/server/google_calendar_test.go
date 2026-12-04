@@ -44,7 +44,7 @@ func newFakeGoogleOAuth(t *testing.T) *fakeGoogleOAuth {
 		                          {"id":"team@group.calendar.google.com","summary":"Team"}]}`,
 		eventsBody:  `{"items":[]}`,
 		tokenStatus: http.StatusOK,
-		tokenBody:   `{"access_token":"at-1","refresh_token":"rt-1","expires_in":3600,"token_type":"Bearer","scope":"` + calendar.GoogleReadOnlyScope + `"}`,
+		tokenBody:   `{"access_token":"at-1","refresh_token":"rt-1","expires_in":3600,"token_type":"Bearer","scope":"` + calendar.GoogleScopes + `"}`,
 	}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -165,7 +165,7 @@ func TestGoogleCalendarStartRedirect(t *testing.T) {
 		"client_id":              "client-id",
 		"redirect_uri":           "https://myogchat.myleshenp.dev/api/me/calendar/google/callback",
 		"response_type":          "code",
-		"scope":                  "https://www.googleapis.com/auth/calendar.readonly",
+		"scope":                  calendar.GoogleScopes,
 		"access_type":            "offline",
 		"prompt":                 "consent",
 		"include_granted_scopes": "true",
@@ -178,8 +178,8 @@ func TestGoogleCalendarStartRedirect(t *testing.T) {
 		t.Fatal("no state in the auth URL")
 	}
 	// Only the readonly scope is ever requested.
-	if got := q.Get("scope"); strings.Contains(got, "calendar.events") || got != calendar.GoogleReadOnlyScope {
-		t.Errorf("scope = %q, want exactly %q", got, calendar.GoogleReadOnlyScope)
+	if got := q.Get("scope"); got != calendar.GoogleScopes {
+		t.Errorf("scope = %q, want %q", got, calendar.GoogleScopes)
 	}
 	// The state round-trips for its own user and carries a ~10 minute expiry.
 	if err := srv.verifyGoogleState(state, u.ID); err != nil {
@@ -336,7 +336,7 @@ func TestGoogleCalendarCallbackStoresAccount(t *testing.T) {
 	if err := json.Unmarshal(raw, &tok); err != nil {
 		t.Fatalf("credential is not token JSON: %v (%s)", err, raw)
 	}
-	if tok.AccessToken != "at-1" || tok.RefreshToken != "rt-1" || tok.Scope != calendar.GoogleReadOnlyScope {
+	if tok.AccessToken != "at-1" || tok.RefreshToken != "rt-1" || tok.Scope != calendar.GoogleScopes {
 		t.Errorf("stored token = %+v", tok)
 	}
 	if tok.Expiry.Before(time.Now().Add(30 * time.Minute)) {

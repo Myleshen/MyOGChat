@@ -96,7 +96,7 @@ func (s *Server) calendarBackend(ctx context.Context, userID string) (calendar.B
 }
 
 // calendarStatusJSON is the client-facing account shape (never the secret).
-func calendarStatusJSON(acc store.CalendarAccount) map[string]any {
+func calendarStatusJSON(acc store.CalendarAccount, canWrite bool) map[string]any {
 	return map[string]any{
 		"connected":   true,
 		"kind":        acc.Kind,
@@ -104,8 +104,37 @@ func calendarStatusJSON(acc store.CalendarAccount) map[string]any {
 		"calendar_id": acc.CalendarID,
 		"username":    acc.Username,
 		"endpoint":    acc.Endpoint,
-		"can_write":   acc.Kind == string(calendar.KindCalDAV),
+		"can_write":   canWrite,
 	}
+}
+
+// calendarAccountWritable reports whether the stored account can write events.
+func (s *Server) calendarAccountWritable(ctx context.Context, acc store.CalendarAccount) bool {
+	raw, err := secret.Decrypt(s.encKey, acc.CredentialEnc)
+	if err != nil {
+		return false
+	}
+	cfg, ok := s.calendarConfigFor(ctx, acc, raw)
+	if !ok {
+		return false
+	}
+	b, err := calendar.New(cfg)
+	return err == nil && b.Writable()
+}
+
+// tasksBackend builds the caller's Google Tasks backend. ok is false when the
+// account is missing, is not Google, or was never granted the tasks scope.
+func (s *Server) tasksBackend(ctx context.Context, userID string) (calendar.TaskBackend, bool) {
+	cfg, _, ok := s.calendarAccountConfig(ctx, userID)
+	if !ok || cfg.Kind != calendar.KindGoogle {
+		return nil, false
+	}
+	cfg.TasksAPIBase = s.google.withDefaults().tasksAPIBase
+	b, err := calendar.NewGoogleTasks(cfg)
+	if err != nil || !b.Writable() {
+		return nil, false
+	}
+	return b, true
 }
 
 // handleGetCalendar reports the caller's connected calendar (3.3).
@@ -127,7 +156,9 @@ func (s *Server) handleGetCalendar(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load calendar")
 		return
 	}
-	out := calendarStatusJSON(acc)
+	out := calendarStatusJSON(acc, s.calendarAccountWritable(r.Context(), acc))
+	_, tasksOK := s.tasksBackend(r.Context(), u.ID)
+	out["tasks_available"] = tasksOK
 	out["google_available"] = s.google.Available()
 	writeJSON(w, http.StatusOK, out)
 }
@@ -237,7 +268,7 @@ func (s *Server) handlePutCalendar(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to store calendar")
 		return
 	}
-	out := calendarStatusJSON(acc)
+	out := calendarStatusJSON(acc, kind == calendar.KindCalDAV)
 	out["calendars"] = disc.Calendars
 	writeJSON(w, http.StatusOK, out)
 }
@@ -324,7 +355,7 @@ func (s *Server) handlePatchCalendar(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to store calendar")
 		return
 	}
-	writeJSON(w, http.StatusOK, calendarStatusJSON(acc))
+	writeJSON(w, http.StatusOK, calendarStatusJSON(acc, s.calendarAccountWritable(r.Context(), acc)))
 }
 
 // handleDeleteCalendar disconnects the caller's calendar (3.3). A Google token

@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// Google's OAuth + Calendar endpoints and the one scope we ask for (3.3).
+// Google's OAuth, Calendar and Tasks endpoints and the scopes we request (3.3).
 const (
 	// GoogleAuthURL is the consent screen.
 	GoogleAuthURL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -22,8 +22,21 @@ const (
 	GoogleRevokeURL = "https://oauth2.googleapis.com/revoke"
 	// GoogleAPIBase is the Calendar v3 API root.
 	GoogleAPIBase = "https://www.googleapis.com/calendar/v3"
-	// GoogleReadOnlyScope is the only scope requested: no write access at all.
+	// GoogleTasksAPIBase is the Tasks v1 API root.
+	GoogleTasksAPIBase = "https://tasks.googleapis.com/tasks/v1"
+	// GoogleReadOnlyScope lets us list the account's calendars and read events.
 	GoogleReadOnlyScope = "https://www.googleapis.com/auth/calendar.readonly"
+	// GoogleEventsScope adds create/update/delete on events (not calendar
+	// settings or sharing).
+	GoogleEventsScope = "https://www.googleapis.com/auth/calendar.events"
+	// GoogleFullScope is full calendar access; accepted if a token already has
+	// it, though this app requests the narrower scopes above.
+	GoogleFullScope = "https://www.googleapis.com/auth/calendar"
+	// GoogleTasksScope adds read/write access to Google Tasks.
+	GoogleTasksScope = "https://www.googleapis.com/auth/tasks"
+	// GoogleScopes is the space-separated consent request: read calendars,
+	// write events, and read/write tasks.
+	GoogleScopes = GoogleReadOnlyScope + " " + GoogleEventsScope + " " + GoogleTasksScope
 )
 
 const (
@@ -51,8 +64,8 @@ type Token struct {
 	Expiry       time.Time `json:"expiry"` // RFC3339
 }
 
-// googleBackend reads Google calendars through the Calendar v3 API with a
-// stored OAuth token. Read-only: the granted scope allows nothing else.
+// googleBackend reads and writes Google calendars through the Calendar v3 API
+// with a stored OAuth token. Writes require the calendar.events scope.
 type googleBackend struct {
 	clientID     string
 	clientSecret string
@@ -66,8 +79,8 @@ type googleBackend struct {
 	now      func() time.Time
 }
 
-// newGoogle validates the stored token and returns a read-only backend. No
-// network I/O happens here.
+// newGoogle validates the stored token and returns a backend. No network I/O
+// happens here.
 func newGoogle(cfg Config) (*googleBackend, error) {
 	if strings.TrimSpace(cfg.Token.AccessToken) == "" && strings.TrimSpace(cfg.Token.RefreshToken) == "" {
 		return nil, fmt.Errorf("google calendar: no token stored — connect Google Calendar")
@@ -103,8 +116,24 @@ func newGoogle(cfg Config) (*googleBackend, error) {
 	return b, nil
 }
 
-// Writable always reports false: the readonly scope grants no writes.
-func (b *googleBackend) Writable() bool { return false }
+// Writable reports whether the stored token was granted event write access.
+// Tokens from before the calendar.events scope stay read-only until the user
+// reconnects.
+func (b *googleBackend) Writable() bool {
+	return googleScopeHas(b.token.Scope, GoogleEventsScope, GoogleFullScope)
+}
+
+// googleScopeHas reports whether any space-separated granted scope matches.
+func googleScopeHas(scope string, wanted ...string) bool {
+	for _, got := range strings.Fields(scope) {
+		for _, want := range wanted {
+			if got == want {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // calendar returns the calendar id to operate on: the per-call override or the
 // account default.
@@ -134,7 +163,10 @@ func (b *googleBackend) Calendars(ctx context.Context) ([]Calendar, error) {
 		if id == "" {
 			continue
 		}
-		out = append(out, Calendar{ID: id, Name: it.Summary, Description: it.Description, Writable: false})
+		out = append(out, Calendar{
+			ID: id, Name: it.Summary, Description: it.Description,
+			Writable: b.Writable() && googleCalendarWritable(it.AccessRole),
+		})
 	}
 	return out, nil
 }
@@ -204,9 +236,11 @@ func (b *googleBackend) Get(ctx context.Context, uid, calendarID string) (Event,
 	if strings.TrimSpace(uid) == "" {
 		return Event{}, fmt.Errorf("event uid is required")
 	}
+	// singleEvents=false returns the master of a recurring series (the row
+	// that carries the RRULE), not an expanded instance.
 	events, err := b.listEvents(ctx, b.calendar(calendarID), url.Values{
 		"iCalUID":      {uid},
-		"singleEvents": {"true"},
+		"singleEvents": {"false"},
 		"maxResults":   {"1"},
 	})
 	if err != nil {
@@ -220,14 +254,120 @@ func (b *googleBackend) Get(ctx context.Context, uid, calendarID string) (Event,
 	return Event{}, fmt.Errorf("event %q not found", uid)
 }
 
-func (b *googleBackend) Create(context.Context, Event) (Event, error) { return Event{}, ErrReadOnly }
-func (b *googleBackend) Update(context.Context, Event) (Event, error) { return Event{}, ErrReadOnly }
-func (b *googleBackend) Delete(context.Context, string, string, string) error {
-	return ErrReadOnly
+// Create inserts an event into the target calendar.
+func (b *googleBackend) Create(ctx context.Context, ev Event) (Event, error) {
+	if !b.Writable() {
+		return Event{}, ErrReadOnly
+	}
+	ctx, cancel := context.WithTimeout(ctx, googleTimeout)
+	defer cancel()
+	cal := b.calendar(ev.CalendarID)
+	var out googleEventItem
+	path := "/calendars/" + url.PathEscape(cal) + "/events"
+	if err := b.doJSON(ctx, http.MethodPost, path, nil, googleEventBody(ev), &out); err != nil {
+		return Event{}, err
+	}
+	created, ok := googleToEvent(out, cal)
+	if !ok {
+		return Event{}, fmt.Errorf("google calendar: the created event could not be read back")
+	}
+	return created, nil
+}
+
+// Update replaces the writable fields of an existing event (whole series).
+func (b *googleBackend) Update(ctx context.Context, ev Event) (Event, error) {
+	if !b.Writable() {
+		return Event{}, ErrReadOnly
+	}
+	ctx, cancel := context.WithTimeout(ctx, googleTimeout)
+	defer cancel()
+	cal := b.calendar(ev.CalendarID)
+	id := strings.TrimSpace(ev.ResourcePath)
+	if id == "" {
+		found, err := b.Get(ctx, ev.UID, ev.CalendarID)
+		if err != nil {
+			return Event{}, err
+		}
+		id, cal = found.ResourcePath, found.CalendarID
+	}
+	if id == "" {
+		return Event{}, fmt.Errorf("google calendar: no event id to update")
+	}
+	var out googleEventItem
+	path := "/calendars/" + url.PathEscape(cal) + "/events/" + url.PathEscape(id)
+	if err := b.doJSON(ctx, http.MethodPatch, path, nil, googleEventBody(ev), &out); err != nil {
+		return Event{}, err
+	}
+	updated, ok := googleToEvent(out, cal)
+	if !ok {
+		return Event{}, fmt.Errorf("google calendar: the updated event could not be read back")
+	}
+	return updated, nil
+}
+
+// Delete removes an event (whole series) by its iCalendar UID.
+func (b *googleBackend) Delete(ctx context.Context, uid, calendarID, etag string) error {
+	if !b.Writable() {
+		return ErrReadOnly
+	}
+	ctx, cancel := context.WithTimeout(ctx, googleTimeout)
+	defer cancel()
+	ev, err := b.Get(ctx, uid, calendarID)
+	if err != nil {
+		return err
+	}
+	if ev.ResourcePath == "" {
+		return fmt.Errorf("google calendar: no event id to delete")
+	}
+	path := "/calendars/" + url.PathEscape(b.calendar(ev.CalendarID)) + "/events/" + url.PathEscape(ev.ResourcePath)
+	return b.doJSON(ctx, http.MethodDelete, path, nil, nil, nil)
+}
+
+// googleEventBody maps the normalized event to the Calendar v3 write shape.
+func googleEventBody(ev Event) googleEventWrite {
+	body := googleEventWrite{
+		Summary:     ev.Title,
+		Description: ev.Description,
+		Location:    ev.Location,
+		Start:       googleWhenFor(ev.Start, ev.AllDay, ev.TimeZone),
+		End:         googleWhenFor(ev.End, ev.AllDay, ev.TimeZone),
+		Recurrence:  ev.Recurrence,
+		Attendees:   make([]googleAttendee, 0, len(ev.Attendees)),
+	}
+	if body.Recurrence == nil {
+		// An explicit empty array clears recurrence on PATCH; null is rejected.
+		body.Recurrence = []string{}
+	}
+	for _, email := range ev.Attendees {
+		body.Attendees = append(body.Attendees, googleAttendee{Email: email})
+	}
+	// nil reminders means "use the calendar default"; a non-nil empty slice
+	// means the event should have no reminders at all.
+	body.Reminders = googleReminders{UseDefault: ev.Reminders == nil}
+	for _, r := range ev.Reminders {
+		body.Reminders.Overrides = append(body.Reminders.Overrides, googleReminder{
+			Method: "popup", Minutes: r.Minutes,
+		})
+	}
+	return body
+}
+
+// googleWhenFor renders a start/end in the API's date-or-dateTime shape.
+func googleWhenFor(t time.Time, allDay bool, zone string) googleWhen {
+	if allDay {
+		return googleWhen{Date: t.Format("2006-01-02")}
+	}
+	return googleWhen{DateTime: t.Format(time.RFC3339), TimeZone: zone}
 }
 
 // getJSON issues an authenticated GET and decodes the JSON body.
 func (b *googleBackend) getJSON(ctx context.Context, path string, q url.Values, v any) error {
+	return b.doJSON(ctx, http.MethodGet, path, q, nil, v)
+}
+
+// doJSON issues an authenticated request with an optional JSON body and decodes
+// the JSON response (when out is non-nil).
+func (b *googleBackend) doJSON(ctx context.Context, method, path string, q url.Values, in, out any) error {
 	access, err := b.accessToken(ctx)
 	if err != nil {
 		return err
@@ -236,27 +376,41 @@ func (b *googleBackend) getJSON(ctx context.Context, path string, q url.Values, 
 	if len(q) > 0 {
 		target += "?" + q.Encode()
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	var body io.Reader
+	if in != nil {
+		raw, err := json.Marshal(in)
+		if err != nil {
+			return fmt.Errorf("google API: encode request: %w", err)
+		}
+		body = strings.NewReader(string(raw))
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, body)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+access)
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "myogchat/1.0")
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	resp, err := b.hc.Do(req)
 	if err != nil {
-		return fmt.Errorf("google calendar: %w", err)
+		return fmt.Errorf("google API: %w", err)
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, googleMaxBytes))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, googleMaxBytes))
 	if err != nil {
-		return fmt.Errorf("google calendar: read response: %w", err)
+		return fmt.Errorf("google API: read response: %w", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("google calendar: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(truncateBody(body)))
+		return fmt.Errorf("google API: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(truncateBody(raw)))
 	}
-	if err := json.Unmarshal(body, v); err != nil {
-		return fmt.Errorf("google calendar: decode response: %w", err)
+	if out == nil || len(raw) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(raw, out); err != nil {
+		return fmt.Errorf("google API: decode response: %w", err)
 	}
 	return nil
 }
@@ -424,8 +578,18 @@ type googleCalendarList struct {
 		ID          string `json:"id"`
 		Summary     string `json:"summary"`
 		Description string `json:"description"`
+		AccessRole  string `json:"accessRole"`
 		Primary     bool   `json:"primary"`
 	} `json:"items"`
+}
+
+// googleCalendarWritable maps calendarList accessRole to write permission.
+func googleCalendarWritable(role string) bool {
+	switch role {
+	case "owner", "writer", "writerWithoutPrivateAccess":
+		return true
+	}
+	return false
 }
 
 // googleEventList is events.list.
@@ -441,11 +605,46 @@ type googleEventItem struct {
 	Summary     string     `json:"summary"`
 	Description string     `json:"description"`
 	Location    string     `json:"location"`
+	Etag        string     `json:"etag"`
 	Start       googleWhen `json:"start"`
 	End         googleWhen `json:"end"`
+	Recurrence  []string   `json:"recurrence"`
 	Attendees   []struct {
 		Email string `json:"email"`
 	} `json:"attendees"`
+	Reminders struct {
+		UseDefault bool `json:"useDefault"`
+		Overrides  []struct {
+			Method  string `json:"method"`
+			Minutes int    `json:"minutes"`
+		} `json:"overrides"`
+	} `json:"reminders"`
+}
+
+// googleEventWrite is the writable subset of an event sent to the API.
+type googleEventWrite struct {
+	Summary     string           `json:"summary"`
+	Description string           `json:"description"`
+	Location    string           `json:"location"`
+	Start       googleWhen       `json:"start"`
+	End         googleWhen       `json:"end"`
+	Recurrence  []string         `json:"recurrence"`
+	Attendees   []googleAttendee `json:"attendees"`
+	Reminders   googleReminders  `json:"reminders"`
+}
+
+type googleAttendee struct {
+	Email string `json:"email"`
+}
+
+type googleReminders struct {
+	UseDefault bool             `json:"useDefault"`
+	Overrides  []googleReminder `json:"overrides,omitempty"`
+}
+
+type googleReminder struct {
+	Method  string `json:"method"`
+	Minutes int    `json:"minutes"`
 }
 
 // googleWhen is an event's start or end: date (all-day) or dateTime (timed).
@@ -489,11 +688,17 @@ func googleToEvent(it googleEventItem, calendarID string) (Event, bool) {
 		return Event{}, false
 	}
 	ev := Event{
-		UID:        it.ICalUID,
-		CalendarID: calendarID,
-		Title:      it.Summary,
-		Start:      start,
-		AllDay:     allDay,
+		UID:          it.ICalUID,
+		CalendarID:   calendarID,
+		Title:        it.Summary,
+		Start:        start,
+		AllDay:       allDay,
+		Recurrence:   it.Recurrence,
+		ETag:         it.Etag,
+		ResourcePath: it.ID,
+	}
+	for _, r := range it.Reminders.Overrides {
+		ev.Reminders = append(ev.Reminders, Reminder{Minutes: r.Minutes, Action: r.Method})
 	}
 	if ev.UID == "" {
 		ev.UID = it.ID

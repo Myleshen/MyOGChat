@@ -6,7 +6,15 @@ All notable changes to MyOGChat. Releases are tagged on `main`; each one ships a
 
 ## Unreleased
 
-Nothing since v0.2.1.
+### Added
+
+- **Google Calendar writes + Google Tasks** ([`docs/3.3-calendar.md`](docs/3.3-calendar.md)):
+  the OAuth connection now requests `calendar.readonly`, `calendar.events` and
+  `tasks`, so `calendar_create/update/delete` work on Google and three new
+  `task_list/task_create/task_delete` tools manage the default Google Tasks
+  list. A new **Calendar & Tasks** page (`#/calendar`) shows the next 30 days of
+  events and open tasks with add/delete forms. Existing Google connections must
+  reconnect once to grant the new scopes.
 
 ## [v0.2.1] - 2026-11-22
 

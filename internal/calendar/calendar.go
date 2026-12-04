@@ -6,8 +6,8 @@
 //     Basic auth with an app-specific password. Read/write.
 //   - Google's per-calendar "secret address" ICS URL — a plain unauthenticated
 //     GET of an iCalendar feed. Read-only.
-//   - Google Calendar via OAuth (Calendar v3 API, calendar.readonly scope).
-//     Read-only.
+//   - Google Calendar via OAuth (Calendar v3 API, calendar.readonly +
+//     calendar.events) and Google Tasks (Tasks v1, tasks scope). Read/write.
 //
 // The package is deliberately free of server/store types so it can be unit
 // tested in isolation, exactly like internal/tools.
@@ -140,9 +140,10 @@ type Config struct {
 	SaveToken    func(Token) error // persists a refreshed token (may be nil)
 	// Overridable endpoints, so tests can point at httptest servers. Empty
 	// means Google's.
-	TokenURL   string
-	APIBase    string
-	HTTPClient *http.Client
+	TokenURL     string
+	APIBase      string
+	TasksAPIBase string
+	HTTPClient   *http.Client
 
 	// Shared.
 	CalendarID string // default calendar id/name for tools
