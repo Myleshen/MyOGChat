@@ -456,6 +456,11 @@ func TestGoogleCreateEvent(t *testing.T) {
 		body.Start.DateTime != "2026-03-02T12:00:00Z" {
 		t.Fatalf("body = %+v", body)
 	}
+	// Google rejects both date and dateTime in the same object, even when one
+	// is empty, so the unused shape must be omitted entirely.
+	if strings.Contains(req.body, `"date":""`) || strings.Contains(req.body, `"dateTime":""`) {
+		t.Fatalf("body sends an empty date/dateTime: %s", req.body)
+	}
 	if len(body.Attendees) != 1 || body.Attendees[0].Email != "bob@example.com" {
 		t.Fatalf("attendees = %+v", body.Attendees)
 	}

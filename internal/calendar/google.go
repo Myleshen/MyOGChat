@@ -649,9 +649,9 @@ type googleReminder struct {
 
 // googleWhen is an event's start or end: date (all-day) or dateTime (timed).
 type googleWhen struct {
-	Date     string `json:"date"`
-	DateTime string `json:"dateTime"`
-	TimeZone string `json:"timeZone"`
+	Date     string `json:"date,omitempty"`
+	DateTime string `json:"dateTime,omitempty"`
+	TimeZone string `json:"timeZone,omitempty"`
 }
 
 // parse returns the timestamp, whether it is an all-day date, and its zone.
