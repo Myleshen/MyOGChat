@@ -17,9 +17,12 @@ import (
 
 // recordedReq is one Calendar API request the fake server saw.
 type recordedReq struct {
-	path  string
-	query url.Values
-	auth  string
+	method      string
+	path        string
+	query       url.Values
+	auth        string
+	contentType string
+	body        string
 }
 
 // fakeGoogle is a fake OAuth token endpoint plus a fake Calendar v3 API. Every
@@ -35,6 +38,8 @@ type fakeGoogle struct {
 
 	calendarsJSON string
 	pages         map[string]string // pageToken ("" = first page) → events.list body
+	eventsJSON    string            // iCalUID lookup response
+	writeBody     string            // response to POST/PATCH
 	tokenJSON     string
 	tokenStatus   int
 }
@@ -46,13 +51,28 @@ func newFakeGoogle(t *testing.T) *fakeGoogle {
 		tokenJSON:   `{"access_token":"fresh-token","expires_in":3600,"token_type":"Bearer","scope":"` + GoogleReadOnlyScope + `"}`,
 	}
 	f.api = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
 		f.mu.Lock()
-		f.apiReqs = append(f.apiReqs, recordedReq{path: r.URL.Path, query: r.URL.Query(), auth: r.Header.Get("Authorization")})
-		cals, pages := f.calendarsJSON, f.pages
+		f.apiReqs = append(f.apiReqs, recordedReq{
+			method: r.Method, path: r.URL.Path, query: r.URL.Query(),
+			auth: r.Header.Get("Authorization"), contentType: r.Header.Get("Content-Type"),
+			body: string(raw),
+		})
+		cals, pages, events, writeBody := f.calendarsJSON, f.pages, f.eventsJSON, f.writeBody
 		f.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		if strings.HasSuffix(r.URL.Path, "/calendarList") {
 			_, _ = io.WriteString(w, cals)
+			return
+		}
+		if r.Method != http.MethodGet {
+			if writeBody != "" {
+				_, _ = io.WriteString(w, writeBody)
+			}
+			return
+		}
+		if r.URL.Query().Get("iCalUID") != "" && events != "" {
+			_, _ = io.WriteString(w, events)
 			return
 		}
 		if body, ok := pages[r.URL.Query().Get("pageToken")]; ok {
@@ -354,6 +374,136 @@ func TestGoogleReadOnly(t *testing.T) {
 	}
 	if len(f.apiReqs) != 0 {
 		t.Errorf("write attempt hit the API %d times, want 0", len(f.apiReqs))
+	}
+}
+
+// writeToken carries the scopes the app now requests: read calendars, write
+// events, and read/write tasks.
+func writeToken() Token {
+	tok := liveToken()
+	tok.Scope = GoogleScopes
+	return tok
+}
+
+func TestGoogleWritableScope(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name  string
+		scope string
+		want  bool
+	}{
+		{"readonly", GoogleReadOnlyScope, false},
+		{"events", GoogleEventsScope, true},
+		{"full", GoogleFullScope, true},
+		{"tasks only", GoogleTasksScope, false},
+		{"with events", GoogleReadOnlyScope + " " + GoogleEventsScope, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeGoogle(t)
+			f.writeBody = `{"id":"gid","iCalUID":"uid","summary":"x",
+			  "start":{"dateTime":"2026-03-02T12:00:00Z"},"end":{"dateTime":"2026-03-02T13:00:00Z"}}`
+			tok := liveToken()
+			tok.Scope = tc.scope
+			b := f.backend(t, tok, nil)
+			if got := b.Writable(); got != tc.want {
+				t.Fatalf("Writable() = %v, want %v", got, tc.want)
+			}
+			_, err := b.Create(ctx, Event{Title: "x"})
+			if tc.want && err != nil {
+				t.Fatalf("Create on writable token: %v", err)
+			}
+			if !tc.want && !errors.Is(err, ErrReadOnly) {
+				t.Fatalf("Create = %v, want ErrReadOnly", err)
+			}
+		})
+	}
+}
+
+func TestGoogleCreateEvent(t *testing.T) {
+	f := newFakeGoogle(t)
+	f.writeBody = `{"id":"gid-1","iCalUID":"uid-1","summary":"Lunch","location":"Cafe",
+	  "start":{"dateTime":"2026-03-02T12:00:00Z","timeZone":"Europe/London"},
+	  "end":{"dateTime":"2026-03-02T13:00:00Z","timeZone":"Europe/London"}}`
+	b := f.backend(t, writeToken(), nil)
+	ev := Event{
+		Title: "Lunch", Location: "Cafe",
+		Start:     time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC),
+		End:       time.Date(2026, 3, 2, 13, 0, 0, 0, time.UTC),
+		TimeZone:  "Europe/London",
+		Attendees: []string{"bob@example.com"},
+		Reminders: []Reminder{{Minutes: 10, Action: "DISPLAY"}},
+	}
+	got, err := b.Create(context.Background(), ev)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if got.UID != "uid-1" || got.ResourcePath != "gid-1" || got.Title != "Lunch" {
+		t.Fatalf("created event = %+v", got)
+	}
+	req := f.apiReqs[0]
+	if req.method != http.MethodPost || req.path != "/calendars/primary/events" {
+		t.Fatalf("request = %s %s", req.method, req.path)
+	}
+	if req.contentType != "application/json" || req.auth != "Bearer access-token" {
+		t.Fatalf("headers = %+v", req)
+	}
+	var body googleEventWrite
+	if err := json.Unmarshal([]byte(req.body), &body); err != nil {
+		t.Fatalf("body: %v (%s)", err, req.body)
+	}
+	if body.Summary != "Lunch" || body.Start.TimeZone != "Europe/London" ||
+		body.Start.DateTime != "2026-03-02T12:00:00Z" {
+		t.Fatalf("body = %+v", body)
+	}
+	if len(body.Attendees) != 1 || body.Attendees[0].Email != "bob@example.com" {
+		t.Fatalf("attendees = %+v", body.Attendees)
+	}
+	if body.Reminders.UseDefault || len(body.Reminders.Overrides) != 1 ||
+		body.Reminders.Overrides[0].Minutes != 10 {
+		t.Fatalf("reminders = %+v", body.Reminders)
+	}
+}
+
+func TestGoogleUpdateEvent(t *testing.T) {
+	f := newFakeGoogle(t)
+	f.writeBody = `{"id":"gid-1","iCalUID":"uid-1","summary":"Moved",
+	  "start":{"dateTime":"2026-03-02T14:00:00Z"},"end":{"dateTime":"2026-03-02T15:00:00Z"}}`
+	b := f.backend(t, writeToken(), nil)
+	ev := Event{
+		UID: "uid-1", ResourcePath: "gid-1", Title: "Moved",
+		Start: time.Date(2026, 3, 2, 14, 0, 0, 0, time.UTC),
+		End:   time.Date(2026, 3, 2, 15, 0, 0, 0, time.UTC),
+	}
+	if _, err := b.Update(context.Background(), ev); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	req := f.apiReqs[0]
+	if req.method != http.MethodPatch || req.path != "/calendars/primary/events/gid-1" {
+		t.Fatalf("request = %s %s", req.method, req.path)
+	}
+	if !strings.Contains(req.body, `"recurrence":[]`) {
+		t.Errorf("body = %s, want an explicit empty recurrence", req.body)
+	}
+}
+
+func TestGoogleDeleteEvent(t *testing.T) {
+	f := newFakeGoogle(t)
+	f.eventsJSON = `{"items":[{"id":"gid-1","iCalUID":"uid-1","summary":"X",
+	  "start":{"dateTime":"2026-03-02T12:00:00Z"},"end":{"dateTime":"2026-03-02T13:00:00Z"}}]}`
+	b := f.backend(t, writeToken(), nil)
+	if err := b.Delete(context.Background(), "uid-1", "", ""); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if len(f.apiReqs) != 2 {
+		t.Fatalf("requests = %d, want 2", len(f.apiReqs))
+	}
+	if f.apiReqs[0].query.Get("iCalUID") != "uid-1" {
+		t.Errorf("lookup query = %v", f.apiReqs[0].query)
+	}
+	del := f.apiReqs[1]
+	if del.method != http.MethodDelete || del.path != "/calendars/primary/events/gid-1" {
+		t.Fatalf("delete = %s %s", del.method, del.path)
 	}
 }
 

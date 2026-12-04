@@ -1,11 +1,11 @@
 package server
 
-// Read-only Google Calendar via OAuth (feature 3.3). The owner registers one
-// Google OAuth client; every user then connects their own calendar with a
-// consent screen. Only the calendar.readonly scope is requested, so the backend
-// has no write path. Access tokens are refreshed through the calendar package
-// and re-encrypted into the account row, so a stored refresh token never goes
-// stale.
+// Google Calendar via OAuth (feature 3.3). The owner registers one Google OAuth
+// client; every user then connects their own calendar with a consent screen.
+// The request asks for calendar.readonly (list/read), calendar.events (event
+// writes) and tasks (Google Tasks). Access tokens are refreshed through the
+// calendar package and re-encrypted into the account row, so a stored refresh
+// token never goes stale.
 
 import (
 	"context"
@@ -47,10 +47,11 @@ type GoogleCalendar struct {
 	PublicURL    string // optional redirect base override (MYOGCHAT_PUBLIC_URL)
 
 	// Overridable endpoints and client for tests; empty means Google's.
-	tokenURL  string
-	revokeURL string
-	apiBase   string
-	hc        *http.Client
+	tokenURL     string
+	revokeURL    string
+	apiBase      string
+	tasksAPIBase string
+	hc           *http.Client
 }
 
 // Available reports whether an OAuth client is configured.
@@ -68,6 +69,9 @@ func (g GoogleCalendar) withDefaults() GoogleCalendar {
 	}
 	if g.apiBase == "" {
 		g.apiBase = calendar.GoogleAPIBase
+	}
+	if g.tasksAPIBase == "" {
+		g.tasksAPIBase = calendar.GoogleTasksAPIBase
 	}
 	if g.hc == nil {
 		g.hc = &http.Client{Timeout: googleOAuthTimeout}
@@ -184,7 +188,7 @@ func (s *Server) handleGoogleCalendarStart(w http.ResponseWriter, r *http.Reques
 		"client_id":              {s.google.ClientID},
 		"redirect_uri":           {s.googleRedirectURI(r)},
 		"response_type":          {"code"},
-		"scope":                  {calendar.GoogleReadOnlyScope},
+		"scope":                  {calendar.GoogleScopes},
 		"access_type":            {"offline"},
 		"prompt":                 {"consent"},
 		"include_granted_scopes": {"true"},

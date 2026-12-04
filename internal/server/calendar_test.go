@@ -121,7 +121,7 @@ func TestCalendarStatusJSONHidesSecret(t *testing.T) {
 		ID: "c1", Kind: "ics", Provider: "google",
 		CredentialEnc: "super-secret-ciphertext", CalendarID: "label",
 	}
-	out := calendarStatusJSON(acc)
+	out := calendarStatusJSON(acc, false)
 	if _, ok := out["credential"]; ok {
 		t.Fatal("status must not expose the credential")
 	}

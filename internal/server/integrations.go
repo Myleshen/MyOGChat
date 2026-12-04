@@ -330,6 +330,11 @@ func (s *Server) toolRegistryWithWorkspace(ctx context.Context, u store.User, on
 		reg.Add(tools.NewCalendarUpdateTool(b))
 		reg.Add(tools.NewCalendarDeleteTool(b))
 	}
+	if tb, ok := s.tasksBackend(ctx, u.ID); ok {
+		reg.Add(tools.NewTaskListTool(tb))
+		reg.Add(tools.NewTaskCreateTool(tb))
+		reg.Add(tools.NewTaskDeleteTool(tb))
+	}
 	// Code sandbox (Phase 2.6 / 2.7): registered only when the DB toggle is on
 	// AND Docker is reachable. Missing images surface a clear error at call time.
 	// Agent mode swaps in the workspace variants (persistent /work).

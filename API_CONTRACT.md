@@ -1161,11 +1161,11 @@ billing. Full design: `docs/3.4-maps.md`.
 ## 13. Calendar (3.3)
 
 Per-user calendar connection: **Apple/iCloud + Zoho via CalDAV** (read/write,
-HTTP Basic with an app-specific password), **Google via OAuth** (read-only,
-`calendar.readonly`, Calendar v3) and **Google via the per-calendar "secret
-address" ICS URL** (read-only, no OAuth). Google OAuth is enabled only when the
-server has `MYOGCHAT_GOOGLE_CLIENT_ID` + `MYOGCHAT_GOOGLE_CLIENT_SECRET`. Full
-design: `docs/3.3-calendar.md`.
+HTTP Basic with an app-specific password), **Google via OAuth** (read/write
+events + Google Tasks, Calendar v3 + Tasks v1) and **Google via the
+per-calendar "secret address" ICS URL** (read-only, no OAuth). Google OAuth is
+enabled only when the server has `MYOGCHAT_GOOGLE_CLIENT_ID` +
+`MYOGCHAT_GOOGLE_CLIENT_SECRET`. Full design: `docs/3.3-calendar.md`.
 
 ### 13.1 Schema (additive)
 
@@ -1201,7 +1201,10 @@ performs no discovery.
 - `GET /api/me/calendar` → `200 {"connected":false,"google_available":bool}` or
   `{"connected":true,"kind":"caldav"|"ics"|"google","provider":string,
    "calendar_id":string,"username":string,"endpoint":string,"can_write":bool,
-   "google_available":bool}`. `google_available` is true only when the server has
+   "tasks_available":bool,"google_available":bool}`. `can_write` is true for
+  CalDAV and for a Google token granted `calendar.events`; `tasks_available` is
+  true only for a Google token granted `tasks`. Old Google tokens stay read-only
+  until the user reconnects. `google_available` is true only when the server has
   both Google OAuth credentials.
 - `PUT /api/me/calendar`:
   - CalDAV: `{"kind":"caldav","provider"?,"endpoint","username","password","calendar_id"?}`
@@ -1225,12 +1228,30 @@ performs no discovery.
   when the collection is not on the server, `400 {"error":"ICS feeds expose a
   single calendar"}` for ICS accounts, `404 {"error":"no calendar connected"}`
   when nothing is connected.
+- `GET /api/me/calendar/events?from=&to=&max?` → `200
+  {"connected":true,"events":[{uid,calendar_id,title,description?,location?,
+  start,end,tz?,all_day,...}]}` for the agenda page; `{"connected":false,
+  "events":[]}` when nothing is connected. Works for CalDAV, ICS and Google.
+- `POST /api/me/calendar/events` with `{"title","start","end","description"?,
+  "location"?,"all_day"?,"timezone"?,"calendar_id"?}` → `201` with the created
+  event; `400` for a missing title or an end before the start, `502` with the
+  provider error. A bare `YYYY-MM-DD` start/end means an all-day event.
+- `DELETE /api/me/calendar/events?uid=<uid>&calendar_id?` → `204`, or `502` with
+  the provider error.
+- `GET /api/me/tasks` → `200 {"available":bool,"tasks":[{id,title,notes?,due?,
+  completed?}]}`. `available` is false unless the Google account was granted the
+  `tasks` scope. Only the default Google Tasks list is used.
+- `POST /api/me/tasks` with `{"title","notes"?,"due"?}` (`due` is
+  `YYYY-MM-DD` or RFC3339) → `201` with the created task.
+- `DELETE /api/me/tasks?id=<task id>` → `204`, or `404` when Tasks is not
+  connected.
 - `GET /api/me/calendar/google/start` → `302` to
   `https://accounts.google.com/o/oauth2/v2/auth` with `client_id`,
   `redirect_uri` (`<public base>/api/me/calendar/google/callback`),
-  `response_type=code`, `scope=https://www.googleapis.com/auth/calendar.readonly`,
-  `access_type=offline`, `prompt=consent`, `include_granted_scopes=true` and a
-  signed `state` (`base64url(userID|unixExpiry|nonce).HMAC-SHA256`, 10 min).
+  `response_type=code`, `scope` = space-separated `calendar.readonly`,
+  `calendar.events` and `tasks`, `access_type=offline`, `prompt=consent`,
+  `include_granted_scopes=true` and a signed `state`
+  (`base64url(userID|unixExpiry|nonce).HMAC-SHA256`, 10 min).
   `404 {"error":"Google Calendar is not configured on this server"}` when the
   server has no OAuth client.
 - `GET /api/me/calendar/google/callback?code=…&state=…` → verifies the state
@@ -1250,6 +1271,13 @@ performs no discovery.
 | `calendar_create` | `title` (req), `start` (req), `end` (req), `description?`, `location?`, `all_day?`, `timezone?`, `attendees?:string[]`, `recurrence?` (RRULE), `reminders_minutes?:int[]`, `calendar_id?` |
 | `calendar_update` | `uid` (req) + any `calendar_create` field (partial; edits the whole series) |
 | `calendar_delete` | `uid` (req), `calendar_id?` |
+| `task_list` | none — open tasks in the default Google Tasks list |
+| `task_create` | `title` (req), `notes?`, `due?` (`YYYY-MM-DD` or RFC3339) |
+| `task_delete` | `id` (req, from `task_list`) |
+
+Google write tools require a token granted `calendar.events`; Tasks tools require
+`tasks`. The task tools are registered only when the connected Google account has
+the tasks scope. See `docs/3.3-calendar.md`.
 
 Write tools return a clear read-only error on an ICS or Google backend. Recurrence is
 expanded server-side on CalDAV (`<C:expand>`) and client-side for ICS feeds;

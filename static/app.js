@@ -932,10 +932,17 @@ function leaveSettings() {
 /* Show/hide the settings page to match the current hash. */
 function applyRoute() {
   if (state.user && isSettingsRoute()) {
+    hideCalendarPage();
     showSettingsPage();
     return;
   }
+  if (state.user && isCalendarRoute()) {
+    hideSettingsPage();
+    showCalendarPage();
+    return;
+  }
   hideSettingsPage();
+  hideCalendarPage();
   if (!state.user) return;
   // #/c/<id> names a chat: a forked one, or one a notification opened. Any
   // other hash leaves the open chat alone.
@@ -3022,7 +3029,9 @@ function applyCalendarStatus(s) {
   const connected = !!(s && s.connected);
   calendarGoogleConnected = connected && s.kind === "google";
   if (calendarGoogleConnected) {
-    calendarStatus.textContent = "Connected to Google Calendar — read-only.";
+    calendarStatus.textContent = s.can_write
+      ? "Connected to Google Calendar — read/write events."
+      : "Connected to Google Calendar — read-only. Reconnect to enable adding events.";
     calendarDisconnect.hidden = false;
     calendarSave.hidden = true;
   } else if (connected) {
@@ -7656,9 +7665,308 @@ document.addEventListener("visibilitychange", () => {
   shellCheckDone = true;
   checkForShellUpdate();
 });
+/* ============================== Calendar & Tasks page (route #/calendar) ============================== */
+
+const CALENDAR_HASH = "#/calendar";
+let calendarPushed = false; // true when opened from within the app
+
+const calendarPage = document.getElementById("calendar-page");
+const calendarBack = document.getElementById("calendar-back");
+const calendarBtn = document.getElementById("calendar-btn");
+const calpageStatus = document.getElementById("calpage-status");
+const calpageError = document.getElementById("calpage-error");
+const calpageEvents = document.getElementById("calpage-events");
+const calpageTasksStatus = document.getElementById("calpage-tasks-status");
+const calpageTaskList = document.getElementById("calpage-task-list");
+const calpageAddEvent = document.getElementById("calpage-add-event");
+const calpageTasksSection = document.getElementById("calpage-tasks");
+const calpageEventForm = document.getElementById("calpage-event-form");
+const calpageEventTitle = document.getElementById("calpage-event-title");
+const calpageEventDate = document.getElementById("calpage-event-date");
+const calpageEventStart = document.getElementById("calpage-event-start");
+const calpageEventEnd = document.getElementById("calpage-event-end");
+const calpageEventLocation = document.getElementById("calpage-event-location");
+const calpageEventSubmit = document.getElementById("calpage-event-submit");
+const calpageTaskForm = document.getElementById("calpage-task-form");
+const calpageTaskTitle = document.getElementById("calpage-task-title");
+const calpageTaskDue = document.getElementById("calpage-task-due");
+const calpageTaskSubmit = document.getElementById("calpage-task-submit");
+
+function isCalendarRoute() {
+  return location.hash === CALENDAR_HASH;
+}
+
+function navigateToCalendar() {
+  if (isCalendarRoute()) return;
+  calendarPushed = true;
+  location.hash = CALENDAR_HASH;
+}
+
+function leaveCalendar() {
+  if (!isCalendarRoute()) {
+    applyRoute();
+    return;
+  }
+  if (calendarPushed) {
+    history.back();
+  } else {
+    history.replaceState(null, "", location.pathname + location.search);
+    applyRoute();
+  }
+}
+
+function showCalendarPage() {
+  calendarPage.hidden = false;
+  loadCalendarPage().catch(() => {});
+  setTimeout(() => calendarBack.focus({ preventScroll: true }), 0);
+}
+
+function hideCalendarPage() {
+  calendarPage.hidden = true;
+}
+
+function showCalError(message) {
+  calpageError.textContent = message || "";
+  calpageError.hidden = !message;
+}
+
+function dateInputValue(d) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+}
+
+function nextDateValue(dateStr) {
+  const d = new Date(dateStr + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+function eventWhen(ev) {
+  if (ev.all_day) return { day: ev.start.slice(0, 10), label: "All day" };
+  const start = new Date(ev.start);
+  const end = new Date(ev.end);
+  const day = dateInputValue(start);
+  const opts = { hour: "2-digit", minute: "2-digit" };
+  let label = start.toLocaleTimeString([], opts);
+  if (!isNaN(end) && end > start) label += "–" + end.toLocaleTimeString([], opts);
+  return { day, label };
+}
+
+function calItem(title, meta, onDelete, deleteLabel) {
+  const li = document.createElement("li");
+  li.className = "cal-item";
+  const main = document.createElement("div");
+  main.className = "cal-item-main";
+  const t = document.createElement("div");
+  t.className = "cal-item-title";
+  t.textContent = title;
+  main.appendChild(t);
+  if (meta) {
+    const m = document.createElement("div");
+    m.className = "cal-item-meta";
+    m.textContent = meta;
+    main.appendChild(m);
+  }
+  const del = document.createElement("button");
+  del.type = "button";
+  del.className = "cal-del";
+  del.textContent = "Delete";
+  del.setAttribute("aria-label", deleteLabel);
+  del.addEventListener("click", onDelete);
+  li.append(main, del);
+  return li;
+}
+
+function renderCalendarEvents(events) {
+  calpageEvents.textContent = "";
+  if (!events.length) {
+    const li = document.createElement("li");
+    li.className = "cal-empty";
+    li.textContent = "No events in the next 30 days.";
+    calpageEvents.appendChild(li);
+    return;
+  }
+  let currentDay = "";
+  for (const ev of events) {
+    const when = eventWhen(ev);
+    if (when.day !== currentDay) {
+      currentDay = when.day;
+      const day = document.createElement("li");
+      day.className = "cal-day";
+      const d = new Date(when.day + "T00:00:00");
+      day.textContent = isNaN(d) ? when.day : d.toLocaleDateString(undefined, {
+        weekday: "long", month: "short", day: "numeric",
+      });
+      calpageEvents.appendChild(day);
+    }
+    const meta = [when.label, ev.location].filter(Boolean).join(" · ");
+    calpageEvents.appendChild(calItem(ev.title || "(untitled)", meta, async () => {
+      if (!confirm("Delete \"" + (ev.title || "this event") + "\"?")) return;
+      try {
+        await api("/api/me/calendar/events?uid=" + encodeURIComponent(ev.uid), { method: "DELETE" });
+        toast("Event deleted");
+        loadCalendarPage();
+      } catch (err) {
+        if (!(err instanceof AuthError)) showCalError(err.message);
+      }
+    }, "Delete event " + (ev.title || "")));
+  }
+}
+
+function renderCalendarTasks(tasks) {
+  calpageTaskList.textContent = "";
+  if (!tasks.length) {
+    const li = document.createElement("li");
+    li.className = "cal-empty";
+    li.textContent = "No open tasks.";
+    calpageTaskList.appendChild(li);
+    return;
+  }
+  for (const task of tasks) {
+    const due = task.due ? "Due " + String(task.due).slice(0, 10) : "";
+    const meta = [due, task.notes].filter(Boolean).join(" · ");
+    calpageTaskList.appendChild(calItem(task.title || "(untitled)", meta, async () => {
+      if (!confirm("Delete task \"" + (task.title || "this task") + "\"?")) return;
+      try {
+        await api("/api/me/tasks?id=" + encodeURIComponent(task.id), { method: "DELETE" });
+        toast("Task deleted");
+        loadCalendarPage();
+      } catch (err) {
+        if (!(err instanceof AuthError)) showCalError(err.message);
+      }
+    }, "Delete task " + (task.title || "")));
+  }
+}
+
+async function loadCalendarPage() {
+  showCalError("");
+  const from = new Date();
+  from.setHours(0, 0, 0, 0);
+  const to = new Date(from);
+  to.setDate(to.getDate() + 30);
+  const qs = "?from=" + encodeURIComponent(from.toISOString()) +
+             "&to=" + encodeURIComponent(to.toISOString());
+  const [eventsResult, tasksResult] = await Promise.allSettled([
+    api("/api/me/calendar/events" + qs),
+    api("/api/me/tasks"),
+  ]);
+
+  let connected = false;
+  if (eventsResult.status === "fulfilled") {
+    const data = eventsResult.value || {};
+    connected = !!data.connected;
+    if (connected) {
+      calpageStatus.textContent = "Next 30 days.";
+      renderCalendarEvents(data.events || []);
+    } else {
+      calpageStatus.textContent = "No calendar connected. Connect Google Calendar in Settings.";
+      calpageEvents.textContent = "";
+    }
+  } else if (!(eventsResult.reason instanceof AuthError)) {
+    calpageStatus.textContent = "Could not load events.";
+    showCalError(eventsResult.reason.message);
+  }
+  calpageAddEvent.hidden = !connected;
+
+  let tasksOK = false;
+  if (tasksResult.status === "fulfilled") {
+    const data = tasksResult.value || {};
+    tasksOK = !!data.available;
+    if (tasksOK) {
+      calpageTasksStatus.textContent = "Default Google Tasks list.";
+      renderCalendarTasks(data.tasks || []);
+    } else {
+      calpageTasksStatus.textContent = "Google Tasks is not connected — reconnect Google in Settings.";
+      calpageTaskList.textContent = "";
+    }
+  } else if (!(tasksResult.reason instanceof AuthError)) {
+    calpageTasksStatus.textContent = "Could not load tasks.";
+    showCalError(tasksResult.reason.message);
+  }
+  calpageTasksSection.hidden = false;
+  calpageTaskForm.hidden = !tasksOK;
+}
+
+async function submitCalendarEvent(e) {
+  e.preventDefault();
+  showCalError("");
+  const date = calpageEventDate.value;
+  const startTime = calpageEventStart.value;
+  const endTime = calpageEventEnd.value;
+  let start = date;
+  let end = nextDateValue(date);
+  let allDay = true;
+  if (startTime) {
+    const s = new Date(date + "T" + startTime + ":00");
+    let en = new Date(date + "T" + (endTime || startTime) + ":00");
+    if (!endTime) en = new Date(s.getTime() + 60 * 60 * 1000);
+    if (!(en > s)) {
+      showCalError("End time must be after start time.");
+      return;
+    }
+    start = s.toISOString();
+    end = en.toISOString();
+    allDay = false;
+  }
+  calpageEventSubmit.disabled = true;
+  try {
+    await api("/api/me/calendar/events", {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({
+        title: calpageEventTitle.value,
+        start,
+        end,
+        all_day: allDay,
+        location: calpageEventLocation.value,
+      }),
+    });
+    calpageEventForm.reset();
+    toast("Event added");
+    loadCalendarPage();
+  } catch (err) {
+    if (!(err instanceof AuthError)) showCalError(err.message);
+  } finally {
+    calpageEventSubmit.disabled = false;
+  }
+}
+
+async function submitCalendarTask(e) {
+  e.preventDefault();
+  showCalError("");
+  calpageTaskSubmit.disabled = true;
+  try {
+    await api("/api/me/tasks", {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({
+        title: calpageTaskTitle.value,
+        due: calpageTaskDue.value,
+      }),
+    });
+    calpageTaskForm.reset();
+    toast("Task added");
+    loadCalendarPage();
+  } catch (err) {
+    if (!(err instanceof AuthError)) showCalError(err.message);
+  } finally {
+    calpageTaskSubmit.disabled = false;
+  }
+}
+
+calendarBack.addEventListener("click", leaveCalendar);
+calendarBtn.addEventListener("click", navigateToCalendar);
+// The Settings link is a plain anchor so it also works before JS binds; mark
+// the in-app entry so the page's back button returns to Settings.
+const calendarOpenLink = document.getElementById("calendar-open-link");
+if (calendarOpenLink) calendarOpenLink.addEventListener("click", () => { calendarPushed = true; });
+calpageEventForm.addEventListener("submit", submitCalendarEvent);
+calpageTaskForm.addEventListener("submit", submitCalendarTask);
+
 /* Route changes from the URL bar or the browser/Android back button. */
 window.addEventListener("hashchange", () => {
   if (!isSettingsRoute()) settingsPushed = false;
+  if (!isCalendarRoute()) calendarPushed = false;
   applyRoute();
 });
 updateSendBtn();
