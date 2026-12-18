@@ -63,11 +63,6 @@ type Server struct {
 	newSTT    func(speech.STTConfig) speech.Transcriber
 	newTTS    func(speech.TTSConfig) speech.Synthesizer
 
-	// Self-hosted image generation (feature 3.1) env defaults; DB settings
-	// override the URL/token.
-	imagegenURL   string
-	imagegenToken string
-
 	// Per-user Linkwarden (2.8) env fallback (LINKWARDEN_URL + LINKWARDEN_TOKEN,
 	// both required). Each user can override with their own stored instance.
 	linkwardenURL   string
@@ -127,13 +122,11 @@ func (s *Server) hub() *jobHub {
 // (nil when the sandbox is disabled by env); ocrEngine enables image OCR and may
 // be nil; ocrEngineName is the configured OCR engine mode and ocrVisionAvailable
 // reports whether vision OCR is usable; speechDefaults configures the speech
-// engines (features 3.5 / 3.6); imagegenURL/imagegenToken are the env defaults
-// for self-hosted image generation (feature 3.1, both may be empty);
-// linkwardenURL/linkwardenToken are the optional env fallback for the per-user
-// Linkwarden integration (feature 2.8, both must be set to apply); google holds
-// the OAuth client for the read-only Google Calendar backend (feature 3.3,
-// disabled when either credential is empty).
-func New(st *store.Store, up *upstream.Client, a *auth.Auth, staticFS fs.FS, log *slog.Logger, encKey []byte, serverKey string, search SearchDefaults, geo GeoDefaults, sbx *sandbox.Runner, ocrEngine ocr.Engine, ocrEngineName string, ocrVisionAvailable bool, speechDefaults SpeechDefaults, imagegenURL, imagegenToken, linkwardenURL, linkwardenToken string, google GoogleCalendar) *Server {
+// engines (features 3.5 / 3.6); linkwardenURL/linkwardenToken are the optional
+// env fallback for the per-user Linkwarden integration (feature 2.8, both must
+// be set to apply); google holds the OAuth client for the read-only Google
+// Calendar backend (feature 3.3, disabled when either credential is empty).
+func New(st *store.Store, up *upstream.Client, a *auth.Auth, staticFS fs.FS, log *slog.Logger, encKey []byte, serverKey string, search SearchDefaults, geo GeoDefaults, sbx *sandbox.Runner, ocrEngine ocr.Engine, ocrEngineName string, ocrVisionAvailable bool, speechDefaults SpeechDefaults, linkwardenURL, linkwardenToken string, google GoogleCalendar) *Server {
 	s := &Server{
 		st: st, up: up, auth: a, static: staticFS, log: log,
 		streamAgentFn: up.StreamAgent,
@@ -141,8 +134,6 @@ func New(st *store.Store, up *upstream.Client, a *auth.Auth, staticFS fs.FS, log
 		encKey:        encKey, serverKey: serverKey, search: search, geo: geo, sbx: sbx,
 		ocrEngine: ocrEngine, ocrEngineName: ocrEngineName, ocrVisionAvailable: ocrVisionAvailable,
 		speechCfg:       speechDefaults,
-		imagegenURL:     imagegenURL,
-		imagegenToken:   imagegenToken,
 		linkwardenURL:   linkwardenURL,
 		linkwardenToken: linkwardenToken,
 		google:          google.withDefaults(),
@@ -321,11 +312,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/me/mail", s.handlePatchMyMail)
 	mux.HandleFunc("DELETE /api/me/mail", s.handleDeleteMyMail)
 	mux.HandleFunc("POST /api/me/mail/test", s.handleTestMyMail)
-	// Image generation (per-user, 3.1).
-	mux.HandleFunc("POST /api/images", s.handleCreateImage)
-	mux.HandleFunc("POST /api/images/enhance", s.handleEnhanceImagePrompt)
-	mux.HandleFunc("GET /api/images/{id}", s.handleGetImage)
-	mux.HandleFunc("DELETE /api/images/{id}", s.handleDeleteImage)
 	// Agent-produced artifacts (per-user, 5.8): opaque downloads only.
 	mux.HandleFunc("GET /api/artifacts/{id}", s.handleGetArtifact)
 	mux.HandleFunc("DELETE /api/artifacts/{id}", s.handleDeleteArtifact)

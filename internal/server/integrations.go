@@ -264,22 +264,15 @@ func (s *Server) setUserLinkwarden(ctx context.Context, u store.User, rawURL str
 	return s.st.SetUserLinkwarden(ctx, u.ID, url, enc, now)
 }
 
-// toolRegistry builds the per-request set of tools with no image collector.
+// toolRegistry builds the per-request set of tools with no sandbox artifacts.
 func (s *Server) toolRegistry(ctx context.Context, u store.User) *tools.Registry {
-	return s.toolRegistryWith(ctx, u, nil, nil)
-}
-
-// toolRegistryWithImage builds the per-request set of tools, reporting generated
-// images through onImage (and no sandbox artifacts). Retained for callers that
-// do not collect artifacts.
-func (s *Server) toolRegistryWithImage(ctx context.Context, u store.User, onImage func(store.GeneratedImage)) *tools.Registry {
-	return s.toolRegistryWith(ctx, u, onImage, nil)
+	return s.toolRegistryWith(ctx, u, nil)
 }
 
 // toolRegistryWith builds the per-request set of tools with no persistent
 // workspace (the ephemeral sandbox tools).
-func (s *Server) toolRegistryWith(ctx context.Context, u store.User, onImage func(store.GeneratedImage), onArtifact tools.ArtifactCollector) *tools.Registry {
-	return s.toolRegistryWithWorkspace(ctx, u, onImage, onArtifact, nil)
+func (s *Server) toolRegistryWith(ctx context.Context, u store.User, onArtifact tools.ArtifactCollector) *tools.Registry {
+	return s.toolRegistryWithWorkspace(ctx, u, onArtifact, nil)
 }
 
 // toolRegistryWithWorkspace builds the per-request set of tools. It is empty when
@@ -288,11 +281,9 @@ func (s *Server) toolRegistryWith(ctx context.Context, u store.User, onImage fun
 // always available; Linkwarden tools require the integration; the read-only
 // email tools require the user to have connected a mailbox (feature 3.2). u
 // supplies the caller's per-user search credentials (Serper key, 2.12) and
-// connected calendar (3.3). When onImage is non-nil and a ComfyUI backend is
-// configured, the generate_image tool (4.3b) is registered and reports generated
-// images through onImage. onArtifact (5.8) reports files produced by the code
+// connected calendar (3.3). onArtifact (5.8) reports files produced by the code
 // sandbox. A non-nil ws binds run_bash/run_python to a persistent agent workspace.
-func (s *Server) toolRegistryWithWorkspace(ctx context.Context, u store.User, onImage func(store.GeneratedImage), onArtifact tools.ArtifactCollector, ws *tools.Workspace) *tools.Registry {
+func (s *Server) toolRegistryWithWorkspace(ctx context.Context, u store.User, onArtifact tools.ArtifactCollector, ws *tools.Workspace) *tools.Registry {
 	reg := tools.NewRegistry()
 	if !s.toolsEnabled(ctx) {
 		return reg
@@ -358,14 +349,6 @@ func (s *Server) toolRegistryWithWorkspace(ctx context.Context, u store.User, on
 		reg.Add(tools.NewEmailReadTool(connect))
 		reg.Add(tools.NewEmailAccountsTool(accounts))
 		reg.Add(tools.NewEmailDigestTool(connect, accounts))
-	}
-	// Image generation (4.3b): the model-facing generate_image tool, registered
-	// only when a ComfyUI backend is configured and the caller supplied a
-	// collector for the finished image.
-	if onImage != nil {
-		if _, ok := s.imagegenClient(ctx); ok {
-			reg.Add(&imageTool{s: s, u: u, collect: onImage})
-		}
 	}
 	return reg
 }
@@ -441,13 +424,6 @@ func (c chatSource) Messages(ctx context.Context, id string) ([]tools.ChatMessag
 		}
 		for _, f := range m.Attachments {
 			cm.Attachments = append(cm.Attachments, tools.ChatFile{Kind: "attached", Name: f.Name, Mime: f.Mime, Size: f.Size})
-		}
-		for _, img := range m.Images {
-			name := img.Prompt
-			if name == "" {
-				name = img.ID
-			}
-			cm.Attachments = append(cm.Attachments, tools.ChatFile{Kind: "image", Name: name, Mime: img.Mime, Size: img.Size})
 		}
 		for _, a := range m.Artifacts {
 			cm.Attachments = append(cm.Attachments, tools.ChatFile{Kind: "artifact", Name: a.Name, Mime: a.Mime, Size: a.Size})

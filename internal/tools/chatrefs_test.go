@@ -151,7 +151,6 @@ func TestReadChatIncludesEverything(t *testing.T) {
 					{Name: "fetch_url", Status: "error", Error: "timed out", DurationMs: 500},
 				},
 				Attachments: []ChatFile{
-					{Kind: "image", Name: "a sunset", Mime: "image/png", Size: 2048},
 					{Kind: "artifact", Name: "out.csv", Mime: "text/csv", Size: 99},
 				}},
 		}},
@@ -176,7 +175,6 @@ func TestReadChatIncludesEverything(t *testing.T) {
 		"  Tool: fetch_url · error · 500ms",
 		"    error: timed out",
 		"Files: attached: spec.pdf (application/pdf, 1234 bytes)",
-		"image: a sunset (image/png, 2048 bytes)",
 		"artifact: out.csv (text/csv, 99 bytes)",
 	} {
 		if !strings.Contains(out, want) {

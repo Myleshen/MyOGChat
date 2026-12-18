@@ -13,7 +13,7 @@ Raspberry Pi 4B, exposed via a Cloudflare Tunnel. Multi-user, mobile-first.
 - **Live:** `https://chat.example.com` (also `http://raspberrypi.local:8787` on LAN)
 - **Repo:** `github.com/Myleshen/MyOGChat` — `main` is the source of truth
 - **Phase 1:** complete. **Phase 2:** complete (2.1–2.13). **Phase 3:** complete.
-  **Phase 4:** complete — 4.1/4.2/4.3a/4.3b/4.4/4.5a/4.5b shipped (see `docs/PHASE4.md`).
+  **Phase 4:** complete — 4.1/4.2/4.4/4.5a/4.5b shipped (see `docs/PHASE4.md`).
   **Phase 5:** complete and deployed — 5.1 vision input, 5.2 chat search, 5.3
   export + admin backup, 5.4 edit & resend, 5.5 pinned chats, 5.6 paste image,
   5.7 background/concurrent generation, 5.8 sandbox file artifacts, 5.9 email
@@ -119,7 +119,7 @@ internal/
 static/       embedded PWA (vanilla JS, no build step); vendor/ has marked + highlight.js
 scripts/      ui-test.sh, ui-test-run.sh, test-user.sh
 deploy/       systemd unit + deploy.sh + sandbox-setup.sh + ocr-setup.sh + ocr/ (Dockerfile) + env.example
-docs/         2.2-groups.md, 2.3-attachments.md, 2.4-tools.md, 2.4-search-providers.md, 2.5-ocr.md, 2.6-2.7-sandbox.md, 2.8-linkwarden.md, 2.9-settings-page.md, 2.10-2.11-tool-activity-usage.md, 2.13-vision-ocr.md, 3.1-imagegen.md, 3.2-imap.md, 3.3-calendar.md, 3.4-maps.md, 3.5-3.6-speech.md, PHASE4.md, SCOPING.md, 5-vision.md, 5-search-pin.md, 5-export-edit.md, 5.7-background-generation.md, 5.8-sandbox-artifacts.md, 5.9-email-digest.md, 5.10-reuse-draft.md, 5.11-multi-mailbox.md, 5-hardening.md, 5.12-agent-mode.md, 6.0-calendar-triggers.md, 6.2-project-memory.md, 6.8-user-memory.md, research/phase4/
+docs/         2.2-groups.md, 2.3-attachments.md, 2.4-tools.md, 2.4-search-providers.md, 2.5-ocr.md, 2.6-2.7-sandbox.md, 2.8-linkwarden.md, 2.9-settings-page.md, 2.10-2.11-tool-activity-usage.md, 2.13-vision-ocr.md, 3.2-imap.md, 3.3-calendar.md, 3.4-maps.md, 3.5-3.6-speech.md, PHASE4.md, SCOPING.md, 5-vision.md, 5-search-pin.md, 5-export-edit.md, 5.7-background-generation.md, 5.8-sandbox-artifacts.md, 5.9-email-digest.md, 5.10-reuse-draft.md, 5.11-multi-mailbox.md, 5-hardening.md, 5.12-agent-mode.md, 6.0-calendar-triggers.md, 6.2-project-memory.md, 6.8-user-memory.md, research/phase4/
 ```
 
 ## Docs index
@@ -133,7 +133,7 @@ docs/         2.2-groups.md, 2.3-attachments.md, 2.4-tools.md, 2.4-search-provid
 - `docs/` — `2.2-groups.md`, `2.3-attachments.md`, `2.4-tools.md`,
   `2.4-search-providers.md`, `2.5-ocr.md`, `2.6-2.7-sandbox.md`,
   `2.8-linkwarden.md`, `2.9-settings-page.md`,
-  `2.10-2.11-tool-activity-usage.md`, `2.13-vision-ocr.md`, `3.1-imagegen.md`,
+  `2.10-2.11-tool-activity-usage.md`, `2.13-vision-ocr.md`,
   `3.2-imap.md`, `3.3-calendar.md`, `3.4-maps.md`, `3.5-3.6-speech.md`
 - `docs/PHASE4.md` — Phase 4 plan of record; `docs/research/phase4/` — the 1..5
   research reports behind it
@@ -276,11 +276,9 @@ the search chain above) and 2.13 (vision-model OCR) are documented in
 `deploy/sandbox-setup.sh` and `deploy/ocr-setup.sh`.
 Parallelize with git worktrees off `main` (see "Parallel workstreams").
 
-**Phase 3 — complete (deployed).** 3.1 image generation (self-hosted
-ComfyUI/SD-Turbo on the Proxmox box; app side shipped — `docs/3.1-imagegen.md`),
-3.2 IMAP read-only email (`docs/3.2-imap.md`), 3.3 calendar CalDAV/ICS
-(`docs/3.3-calendar.md`), 3.4 keyless OSM maps (`docs/3.4-maps.md`), and
-3.5/3.6 speech STT/TTS (`docs/3.5-3.6-speech.md`).
+**Phase 3 — complete (deployed).** 3.2 IMAP read-only email (`docs/3.2-imap.md`),
+3.3 calendar CalDAV/ICS (`docs/3.3-calendar.md`), 3.4 keyless OSM maps
+(`docs/3.4-maps.md`), and 3.5/3.6 speech STT/TTS (`docs/3.5-3.6-speech.md`).
 
 **Phase 4 — complete** (plan of record `docs/PHASE4.md`; research reports in
 `docs/research/phase4/`):
@@ -289,8 +287,6 @@ ComfyUI/SD-Turbo on the Proxmox box; app side shipped — `docs/3.1-imagegen.md`
 |---|---|---|
 | 4.1 | Collapsible tool calls + full persistence | ✅ done — assistant messages persist tool args/output/error/duration/truncated in `messages.tools` (JSON, size-capped 16 KB args / 64 KB output / 4 KB error, UTF-8-safe); UI renders a collapsible `<details>` per message with per-tool Input/Output |
 | 4.2 | Attachment chips in chat | ✅ done — sent user messages show file type-icon + name + size chips (metadata only; original bytes are **not** stored) |
-| 4.3a | Image prompt enhancement | ✅ done — `POST /api/images/enhance` rewrites a brief into a rich SD-Turbo prompt (LLM via the caller's key, deterministic template fallback with `enhanced:false`); the SPA shows a preview & edit modal before generating |
-| 4.3b | `generate_image` model tool | ✅ done — the model calls `generate_image` mid-conversation; the image is stored owner-scoped and attached to the assistant message (`messages.images`), so it renders in chat and survives a reload. Live-verified: prompt written by the model, PNG served via `GET /api/images/{id}` |
 | 4.4 | Settings IA/UX overhaul | ✅ done — settings categorized (left nav rail ≥768px, horizontal chip bar on mobile) into Account / Appearance / AI & access / Integrations / Tools / Voice / Usage / Users / About; admin web-search block relabelled "Server web search (admin)"; per-user Serper under Integrations → Web search; UI battery: 60 asserts (`scripts/ui-test.sh`), `edited message resent` still fails |
 | 4.5a | Document extraction | ✅ done — `internal/extract` handles `.docx/.xlsx/.pptx` (OOXML), `.odt/.ods/.odp` (ODF), `.epub`, `.rtf` with the standard library only (no new deps) |
 | 4.5b | Media transcription | ✅ done — audio/video attachments (`.mp3/.wav/.m4a/.ogg/.opus/.flac/.mp4/.mov/.webm/.mkv`) are transcribed via the configured speech-to-text service. **Asynchronous**: the upload returns `202 pending` and a bounded background worker fills in the transcript (so long clips never hit the tunnel timeout); the SPA polls until ready. Live-verified. |

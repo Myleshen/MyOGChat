@@ -69,10 +69,10 @@ type ChatTool struct {
 	DurationMs int64
 }
 
-// ChatFile is display metadata for a file referenced by a message (an upload,
-// a generated image, or a sandbox artifact). Bytes are never exposed here.
+// ChatFile is display metadata for a file referenced by a message (an upload or
+// a sandbox artifact). Bytes are never exposed here.
 type ChatFile struct {
-	Kind string // "attached" | "image" | "artifact"
+	Kind string // "attached" | "artifact"
 	Name string
 	Mime string
 	Size int64

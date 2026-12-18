@@ -124,7 +124,6 @@ func TestChatSourceMapsStoredActivity(t *testing.T) {
 		}},
 		Attachments: []store.AttachedFile{{ID: "f1", Name: "spec.pdf", Mime: "application/pdf", Size: 7}},
 		Artifacts:   []store.ArtifactRef{{ID: "a1", Name: "out.csv", Mime: "text/csv", Size: 9}},
-		Images:      []store.GeneratedImage{{ID: "i1", Prompt: "a sunset", Mime: "image/png", Size: 11}},
 	}); err != nil {
 		t.Fatalf("InsertMessage: %v", err)
 	}
@@ -142,7 +141,6 @@ func TestChatSourceMapsStoredActivity(t *testing.T) {
 		"    output: a.txt",
 		"attached: spec.pdf (application/pdf, 7 bytes)",
 		"artifact: out.csv (text/csv, 9 bytes)",
-		"image: a sunset (image/png, 11 bytes)",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("read_chat output missing %q:\n%s", want, out)

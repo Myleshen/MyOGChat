@@ -907,57 +907,6 @@ button { font: inherit; }
   50% { box-shadow: 0 0 0 8px rgba(240, 80, 80, 0); }
 }
 
-/* ===== Image generation (feature 3.1) — self-contained ===== */
-.image-btn {
-  flex-shrink: 0;
-  border-radius: 50%;
-}
-.image-btn:disabled { opacity: 0.5; cursor: default; }
-.image-btn.active { color: var(--accent); border-color: var(--accent); }
-
-.image-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 4px 8px;
-}
-.image-bar-icon { font-size: 1rem; }
-.image-prompt {
-  flex: 1;
-  min-width: 0;
-  padding: 8px 14px;
-  background: var(--bg-raised);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 18px;
-  font: inherit;
-}
-.image-prompt:focus { outline: none; border-color: var(--accent); }
-.image-generate { flex-shrink: 0; }
-.image-cancel { flex-shrink: 0; border-radius: 50%; }
-
-/* Generated images rendered inside a message */
-.msg-images {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 4px 0;
-}
-.msg-image {
-  display: block;
-  max-width: 100%;
-  width: auto;
-  max-height: 420px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--bg-overlay);
-}
-.image-generating {
-  color: var(--text-dim);
-  font-style: italic;
-}
-/* ===== end image generation ===== */
-
 /* ===== Agent mode — composer chip + live progress caption (self-contained) ===== */
 .agent-btn {
   flex-shrink: 0;
@@ -983,7 +932,7 @@ button { font: inherit; }
   color: var(--text-dim);
   font-size: 0.75rem;
 }
-/* Phones: the composer row is crowded, so the secondary actions (attach, image,
+/* Phones: the composer row is crowded, so the secondary actions (attach,
    agent, voice) collapse into one overflow menu button and the message field
    gets most of the width. The buttons stay in the DOM — menu items click them. */
 .composer-menu-btn {
@@ -1010,7 +959,6 @@ button { font: inherit; }
   .composer { padding-left: 8px; padding-right: 8px; }
   .composer-row { gap: 4px; }
   .attach-btn,
-  .image-btn,
   .agent-btn,
   .mic-btn { display: none; }
   .composer-menu-btn { display: inline-flex; }

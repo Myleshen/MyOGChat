@@ -19,7 +19,7 @@ func insertArtifact(t *testing.T, st *store.Store, a store.Artifact) {
 }
 
 func TestArtifactGetDownloadHeaders(t *testing.T) {
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	seedActiveUser(t, st, "u-alice", "alice", false)
 	h := srv.Handler()
 	cookie := login(t, h, "alice")
@@ -51,7 +51,7 @@ func TestArtifactGetDownloadHeaders(t *testing.T) {
 // TestArtifactUnexpectedMimeIsOpaque checks a MIME outside the allowlist is
 // served as application/octet-stream (never rendered), still as an attachment.
 func TestArtifactUnexpectedMimeIsOpaque(t *testing.T) {
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	seedActiveUser(t, st, "u-alice", "alice", false)
 	h := srv.Handler()
 	cookie := login(t, h, "alice")
@@ -74,7 +74,7 @@ func TestArtifactUnexpectedMimeIsOpaque(t *testing.T) {
 
 // TestArtifactOwnerScoping checks another user cannot read or delete it.
 func TestArtifactOwnerScoping(t *testing.T) {
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	seedActiveUser(t, st, "u-alice", "alice", false)
 	seedActiveUser(t, st, "u-bob", "bob", false)
 	h := srv.Handler()
@@ -124,7 +124,7 @@ func TestSanitizeDownloadName(t *testing.T) {
 
 // TestArtifactRouteRegistered ensures the routes exist on the mux.
 func TestArtifactRouteRegistered(t *testing.T) {
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	seedActiveUser(t, st, "u-alice", "alice", false)
 	h := srv.Handler()
 	cookie := login(t, h, "alice")

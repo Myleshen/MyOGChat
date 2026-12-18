@@ -75,7 +75,7 @@ func TestNonImageAttachments(t *testing.T) {
 // is unavailable (Phase 5.1): it is stored metadata-only and reported ready,
 // because a vision-capable model can read it directly.
 func TestImageUploadWithoutOCR(t *testing.T) {
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	seedActiveUser(t, st, "u-a", "alice", false)
 	h := srv.Handler()
 	cookie := login(t, h, "alice")

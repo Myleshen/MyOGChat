@@ -12,7 +12,6 @@ import (
 func TestFeatureModelDefaultsAreRegistered(t *testing.T) {
 	for name, id := range map[string]string{
 		"titleModel":             titleModel,
-		"defaultEnhanceModel":    defaultEnhanceModel,
 		"ocr.DefaultVisionModel": ocr.DefaultVisionModel,
 	} {
 		if _, ok := models.ByID(id); !ok {
