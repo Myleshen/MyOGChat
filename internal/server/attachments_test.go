@@ -33,7 +33,7 @@ func TestAsyncMediaTranscription(t *testing.T) {
 	stt := httptest.NewServer(fakeSTTHandler("the quick brown fox"))
 	defer stt.Close()
 
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	ctx := context.Background()
 	if err := st.SetSetting(ctx, settingSTTURL, stt.URL); err != nil {
 		t.Fatalf("SetSetting(stt_url): %v", err)
@@ -97,7 +97,7 @@ func TestAsyncMediaTranscription(t *testing.T) {
 // TestAttachmentNotReadyRejected checks a send referencing a still-pending
 // attachment is rejected with 409 rather than folding empty context.
 func TestAttachmentNotReadyRejected(t *testing.T) {
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	ctx := context.Background()
 	seedActiveUser(t, st, "u-a", "alice", false)
 	h := srv.Handler()
@@ -151,7 +151,7 @@ func TestCancelledUploadIsNot500(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	seedActiveUser(t, st, "u-a", "alice", false)
 	h := srv.Handler()
 	cookie := login(t, h, "alice")

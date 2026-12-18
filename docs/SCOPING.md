@@ -4,9 +4,7 @@
 > approach, dependency list, effort estimate, and open questions. Full research
 > reports are archived in `docs/research/`.
 >
-> Owner decisions: build **2.10, 2.11, 2.12, 2.13, 3.1, 3.2, 3.3, 3.4**.
-> **3.1 image generation** is now **in** — self-hosted on the Proxmox GTX 1650 Ti
-> (ComfyUI in an LXC), pending a one-time timing gate.
+> Owner decisions: build **2.10, 2.11, 2.12, 2.13, 3.2, 3.3, 3.4**.
 
 ## Build plan (batches, sequential merges off `main`)
 
@@ -15,7 +13,6 @@
 | **3** | 2.10 · 2.12 · 2.13 | quick wins + tools polish |
 | **4** | 2.11 | usage & quotas (touches chat + settings) |
 | **5** | 3.2 · 3.3 · 3.4 | personal tools (mail, calendar, maps) |
-| **6** | 3.1 | self-hosted image gen (Proxmox ComfyUI + OpenAI shim) |
 
 Land order within a batch matters only for shared-file conflicts
 (`internal/server/server.go` routes, `internal/store/store.go` schema,
@@ -29,7 +26,7 @@ CalDAV (3.3) before Google REST; OSM default before Google (3.4).
   `github.com/emersion/go-webdav` + `go-ical` (CalDAV). Maps and vision-OCR need
   **no new deps** (stdlib `net/http`).
 - **Secrets at rest:** reuse `internal/secret` (AES-256-GCM) for every new
-  credential (mailbox, calendar, Serper, Google Maps, image shim token). Never
+  credential (mailbox, calendar, Serper, Google Maps). Never
   return secrets to the SPA — expose `connected`/`hint` only.
 - **Per-user, not server-wide:** mailboxes and calendars are per-user (the app is
   multi-user). Tools register per-request only when the user has connected an
@@ -118,34 +115,6 @@ CalDAV (3.3) before Google REST; OSM default before Google (3.4).
   base64 size, JPEG/PNG/GIF/WebP only, short timeouts, single-shot enforcement,
   `extract.ErrOCR` mapping.
 
-## 3.1 Image generation — IN (self-hosted on the Proxmox GPU)
-
-- **External providers** (OpenAI Images, Replicate/fal.ai) are **out** — owner
-  isn't getting one. OpenCode Go has no image-output model. **Instead we
-  self-host** on the Proxmox box.
-- **GPU (confirmed):** NVIDIA **GTX 1650 Ti Mobile** (`TU117`, **Turing**, CC 7.5,
-  **4 GB GDDR6**), driver **615.71.09**. Turing is fully supported by **current
-  CUDA 13 / PyTorch cu128** (the earlier "pin cu126 / CUDA 12.x max" advice was a
-  **Pascal** artifact — ignore it). **FP16 = 2× FP32** here, so `--force-fp16`
-  both halves VRAM and speeds things up.
-- **Verdict: GO.** Fits **SD-Turbo** (~8–12 s @512²), **LCM-LoRA** (~6–12 s),
-  **SD 1.5/2.1** (~18–35 s). SDXL/SD3/Flux do **not** fit 4 GB. Default:
-  **SD-Turbo**.
-- **Runtime:** **ComfyUI** (`--force-fp16 --reserve-vram 0.5`), in an **LXC with
-  device passthrough** (host driver already loaded → no VFIO; bind `/dev/nvidia*`
-  incl. `nvidia-uvm`/`nvidia-caps`, match userspace 615.71.09). VFIO VM is the
-  isolated alternative.
-- **Integration:** a tiny **OpenAI-compatible shim** (`POST /v1/images/generations`,
-  bearer token, LAN-only; don't tunnel it) in front of ComfyUI. App side:
-  `POST /api/images`, `GET /api/images/{id}` (bytes), `DELETE`, a new **binary
-  `images` table** (owner-scoped BLOB; `attachments` is text-only), settings via
-  `internal/secret`, janitor wiring, and a chat "generate image" UI.
-- **Gate: PASSED (2026-10-10)** — SD-Turbo 512² = **~4.5–5 s** warm on **CT 101**
-  (`comfyui`, `comfyui.local:8188`, full clone of the dev template, GPU passed
-  through via `/dev/nvidia*` + userspace 615.71.09). ⚠️ **Must run ComfyUI with
-  `--force-fp32`** — fp16 produced NaN/black images on this GPU (and fp32 is also
-  ~2× faster here). GPU stays ~55 °C, ~2.5 GB VRAM. Quality: good (SD-Turbo, 4
-  steps, `dpmpp_2m`/`karras`).
 
 ## 3.2 IMAP email — medium (~2–4 days)
 

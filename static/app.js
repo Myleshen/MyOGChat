@@ -70,25 +70,11 @@ const attachmentsBar = document.getElementById("attachments-bar");
 const micBtn = document.getElementById("mic-btn");
 const audioInput = document.getElementById("audio-input");
 
-/* Image generation (feature 3.1) — self-contained composer affordance. */
-const imageBtn = document.getElementById("image-btn");
-const imageBar = document.getElementById("image-bar");
-const imagePrompt = document.getElementById("image-prompt");
-const imageGenerate = document.getElementById("image-generate");
-const imageCancel = document.getElementById("image-cancel");
 /* Agent mode — composer chip + hint (self-contained). */
 const agentBtn = document.getElementById("agent-btn");
 const agentHint = document.getElementById("agent-hint");
-/* Phone composer overflow menu (replaces the four secondary buttons < 640px). */
+/* Phone composer overflow menu (replaces the three secondary buttons < 640px). */
 const composerMenuBtn = document.getElementById("composer-menu-btn");
-/* Prompt preview & edit modal (feature 4.3). */
-const imageModal = document.getElementById("image-modal");
-const imageModalPrompt = document.getElementById("image-modal-prompt");
-const imageModalNote = document.getElementById("image-modal-note");
-const imageModalError = document.getElementById("image-modal-error");
-const imageModalGenerate = document.getElementById("image-modal-generate");
-const imageModalReenhance = document.getElementById("image-modal-reenhance");
-const imageModalClose = document.getElementById("image-modal-close");
 
 const toastEl = document.getElementById("toast");
 
@@ -220,14 +206,6 @@ const linkwardenToken = document.getElementById("linkwarden-token");
 const linkwardenStatus = document.getElementById("linkwarden-status");
 const linkwardenError = document.getElementById("linkwarden-error");
 const linkwardenClear = document.getElementById("linkwarden-clear");
-
-/* Image generation (feature 3.1) — self-contained settings block. */
-const imagegenUrl = document.getElementById("imagegen-url");
-const imagegenToken = document.getElementById("imagegen-token");
-const imagegenStatus = document.getElementById("imagegen-status");
-const imagegenError = document.getElementById("imagegen-error");
-const imagegenSave = document.getElementById("imagegen-save");
-const imagegenClear = document.getElementById("imagegen-clear");
 
 /* ==== BEGIN code-sandbox tools (2.6/2.7) — self-contained, safe to relocate ==== */
 const toolsSection = document.getElementById("tools-section");
@@ -1328,7 +1306,6 @@ async function loadSettingsInfo(silent) {
     applyUsageSettings(s); /* usage & quotas (2.11) */
     applyMapsSettings(s); /* maps (3.4) */
     applyVoiceSettings(s); /* voice / speech (3.5/3.6) */
-    applyImagegenSettings(s); /* image generation (3.1) */
     applyAgentSettings(s); /* agent mode (server-wide switch) */
   } catch (err) {
     if (err instanceof AuthError) return;
@@ -2507,75 +2484,6 @@ async function clearLinkwarden() {
   }
 }
 /* ==== END per-user Linkwarden ==== */
-
-/* ===== Image generation (feature 3.1) — self-contained settings block ===== */
-/* Populate the admin Image generation block from GET /api/settings. */
-function applyImagegenSettings(s) {
-  if (!s) return;
-  if (imagegenUrl) imagegenUrl.value = s.imagegen_url || "";
-  if (imagegenToken) imagegenToken.value = "";
-  if (imagegenStatus) {
-    if (!s.imagegen_configured) {
-      imagegenStatus.textContent = "Not configured.";
-    } else if (s.imagegen_available) {
-      imagegenStatus.textContent =
-        "Configured and online." +
-        (s.imagegen_token_hint ? " (token …" + s.imagegen_token_hint + ")" : "");
-    } else {
-      imagegenStatus.textContent = "Configured, but the backend is unreachable.";
-    }
-  }
-}
-
-async function saveImagegen() {
-  setFormError(imagegenError, "");
-  const url = imagegenUrl ? imagegenUrl.value.trim() : "";
-  if (!url) {
-    setFormError(imagegenError, "Enter the ComfyUI URL.");
-    return;
-  }
-  const body = { imagegen_url: url };
-  // Only send the token when provided so saving the URL keeps the stored one.
-  const token = imagegenToken ? imagegenToken.value.trim() : "";
-  if (token) body.imagegen_token = token;
-  if (imagegenSave) imagegenSave.disabled = true;
-  try {
-    const s = await api("/api/settings", {
-      method: "PATCH",
-      headers: JSON_HEADERS,
-      body: JSON.stringify(body),
-    });
-    applyImagegenSettings(s);
-    toast("Image generation saved");
-  } catch (err) {
-    if (err instanceof AuthError) return;
-    if (isForbidden(err)) {
-      toast("Admin access required");
-      return;
-    }
-    setFormError(imagegenError, err.message);
-  } finally {
-    if (imagegenSave) imagegenSave.disabled = false;
-  }
-}
-
-async function clearImagegen() {
-  if (!confirm("Clear the image generation URL and token?")) return;
-  setFormError(imagegenError, "");
-  try {
-    const s = await api("/api/settings", {
-      method: "PATCH",
-      headers: JSON_HEADERS,
-      body: JSON.stringify({ imagegen_url: "", imagegen_token: "" }),
-    });
-    applyImagegenSettings(s);
-    toast("Image generation cleared");
-  } catch (err) {
-    if (err instanceof AuthError) return;
-    toast(isForbidden(err) ? "Admin access required" : err.message);
-  }
-}
-/* ===== end image generation settings ===== */
 
 /* Users section header "Users (N pending)" + optional gear badge. */
 function setPendingCount(n) {
@@ -4737,35 +4645,12 @@ function buildAssistantMessage(m, isLast) {
     renderDiagrams(content);
     bubble.appendChild(content);
   }
-  const hasImages = Array.isArray(m.images) && m.images.length > 0;
-  if (hasImages) bubble.appendChild(buildImagesBlock(m.images));
   const hasArtifacts = Array.isArray(m.artifacts) && m.artifacts.length > 0;
   if (hasArtifacts) bubble.appendChild(buildArtifactsBlock(m.artifacts));
-  // A media-only message (image/artifact, no text) has no cost/model footer
-  // (and no Retry, which would replace it with a text reply).
-  if (hasText || !(hasImages || hasArtifacts)) bubble.appendChild(buildAssistantFooter(m, isLast));
+  // An artifact-only message (no text) has no cost/model footer (and no Retry,
+  // which would replace it with a text reply).
+  if (hasText || !hasArtifacts) bubble.appendChild(buildAssistantFooter(m, isLast));
   wrap.appendChild(bubble);
-  return wrap;
-}
-
-/* Render generated images (feature 3.1) referenced by an assistant message.
-   Bytes are served by GET /api/images/{id}; clicking opens the full size. */
-function buildImagesBlock(images) {
-  const wrap = el("div", "msg-images");
-  for (const img of images) {
-    if (!img || !img.id) continue;
-    const link = document.createElement("a");
-    link.href = "/api/images/" + enc(img.id);
-    link.target = "_blank";
-    link.rel = "noopener";
-    const pic = document.createElement("img");
-    pic.className = "msg-image";
-    pic.src = "/api/images/" + enc(img.id);
-    pic.alt = img.prompt || "Generated image";
-    pic.loading = "lazy";
-    link.appendChild(pic);
-    wrap.appendChild(link);
-  }
   return wrap;
 }
 
@@ -6691,142 +6576,6 @@ function playSpeechBlob(id, blob, btn) {
   });
 }
 
-/* ============================== Image generation (3.1) ============================== */
-
-/* Show/hide the inline image-prompt bar; prefill it from the composer text. */
-function setImageBar(open) {
-  if (!imageBar) return;
-  imageBar.hidden = !open;
-  if (imageBtn) imageBtn.classList.toggle("active", open);
-  if (open && imagePrompt) {
-    if (!imagePrompt.value && input.value.trim()) imagePrompt.value = input.value.trim();
-    imagePrompt.focus({ preventScroll: true });
-  }
-}
-
-/* ===== Prompt enhancement + preview (feature 4.3) ===== */
-let imageGenConv = null;
-
-/* Open the preview modal: ensure a conversation, enhance the brief, and let the
-   user edit the resulting prompt before generating. */
-async function openImageGen(brief) {
-  brief = (brief || "").trim();
-  if (!brief) {
-    toast("Enter an image prompt");
-    return;
-  }
-  if (currentGenerating()) {
-    toast("Wait for the current reply to finish");
-    return;
-  }
-  try {
-    imageGenConv = await ensureConversation();
-  } catch (err) {
-    if (!(err instanceof AuthError)) toast(err.message);
-    return;
-  }
-  setImageBar(false);
-  if (imageModalPrompt) imageModalPrompt.value = brief;
-  setFormError(imageModalError, "");
-  openModal(imageModal);
-  await enhanceImagePrompt(brief);
-}
-
-/* Ask the server to rewrite a brief into a rich diffusion prompt (4.3). */
-async function enhanceImagePrompt(brief) {
-  if (!imageModalPrompt) return;
-  const b = (brief || imageModalPrompt.value || "").trim();
-  if (!b) {
-    setFormError(imageModalError, "Enter an image prompt.");
-    return;
-  }
-  if (imageModalNote) imageModalNote.textContent = "Enhancing the prompt for the image model…";
-  setFormError(imageModalError, "");
-  if (imageModalGenerate) imageModalGenerate.disabled = true;
-  if (imageModalReenhance) imageModalReenhance.disabled = true;
-  try {
-    const res = await api("/api/images/enhance", {
-      method: "POST",
-      headers: JSON_HEADERS,
-      body: JSON.stringify({
-        brief: b,
-        conversation_id: imageGenConv ? imageGenConv.id : "",
-      }),
-    });
-    if (res && res.prompt) imageModalPrompt.value = res.prompt;
-    if (imageModalNote) {
-      imageModalNote.textContent =
-        res && res.enhanced
-          ? "Prompt enhanced for the image model — edit it if you like, then generate."
-          : "Using a basic prompt (enhancer unavailable) — edit it if you like, then generate.";
-    }
-  } catch (err) {
-    if (err instanceof AuthError) return;
-    setFormError(imageModalError, err.message);
-    if (imageModalNote) {
-      imageModalNote.textContent =
-        "Could not enhance the prompt — edit it and generate anyway.";
-    }
-  } finally {
-    if (imageModalGenerate) imageModalGenerate.disabled = false;
-    if (imageModalReenhance) imageModalReenhance.disabled = false;
-  }
-}
-
-/* Generate an image into the open conversation. The server persists the prompt
-   and the resulting image as messages, so a refresh renders them. */
-async function runImageGeneration(prompt) {
-  prompt = (prompt || "").trim();
-  if (!prompt) {
-    toast("Enter an image prompt");
-    return;
-  }
-  if (currentGenerating()) {
-    toast("Wait for the current reply to finish");
-    return;
-  }
-
-  let conv = imageGenConv;
-  if (!conv) {
-    try {
-      conv = await ensureConversation();
-    } catch (err) {
-      if (!(err instanceof AuthError)) toast(err.message);
-      return;
-    }
-  }
-  imageGenConv = null;
-
-  setImageBar(false);
-  if (imageGenerate) imageGenerate.disabled = true;
-  // Optimistic placeholder bubble (replaced by the persisted messages below).
-  const wrap = el("div", "msg msg-assistant");
-  const bubble = el("div", "msg-bubble");
-  const note = el("div", "msg-content image-generating");
-  note.textContent = "🎨 Generating image…";
-  bubble.appendChild(note);
-  wrap.appendChild(bubble);
-  messagesEl.appendChild(wrap);
-  scrollToBottom();
-
-  try {
-    await api("/api/images", {
-      method: "POST",
-      headers: JSON_HEADERS,
-      body: JSON.stringify({ prompt: prompt, conversation_id: conv.id }),
-    });
-    if (state.current && state.current.id === conv.id) {
-      await refreshCurrentConversation();
-    }
-  } catch (err) {
-    wrap.remove();
-    if (!(err instanceof AuthError)) toast(err.message || "Image generation failed");
-  } finally {
-    if (imageGenerate) imageGenerate.disabled = false;
-    if (imagePrompt) imagePrompt.value = "";
-  }
-}
-
 /* ============================== Composer ============================== */
 
 function autosizeInput() {
@@ -7276,10 +7025,6 @@ function wireEvents() {
   linkwardenForm.addEventListener("submit", saveLinkwarden);
   linkwardenClear.addEventListener("click", clearLinkwarden);
 
-  /* Image generation settings block (admin, feature 3.1). */
-  if (imagegenSave) imagegenSave.addEventListener("click", saveImagegen);
-  if (imagegenClear) imagegenClear.addEventListener("click", clearImagegen);
-
   /* Web search block (self-contained; safe to relocate). */
   if (searchSave) searchSave.addEventListener("click", saveSearch);
   if (searchClearKey) searchClearKey.addEventListener("click", clearBraveKey);
@@ -7454,9 +7199,9 @@ function wireEvents() {
      next new chat when none is open yet). */
   if (agentBtn) agentBtn.addEventListener("click", toggleAgentMode);
 
-  /* Phones (< 640px) collapse attach/image/agent/voice into one menu. The
-     buttons stay in the DOM and are the single source of truth: each item just
-     clicks its button, so the handlers above (and their disabled guards) apply. */
+  /* Phones (< 640px) collapse attach/agent/voice into one menu. The buttons
+     stay in the DOM and are the single source of truth: each item just clicks
+     its button, so the handlers above (and their disabled guards) apply. */
   if (composerMenuBtn) {
     composerMenuBtn.innerHTML = ICONS.more;
     composerMenuBtn.addEventListener("click", () => {
@@ -7468,7 +7213,6 @@ function wireEvents() {
       if (!attachBtn.disabled) {
         items.push({ label: "Attach files", onClick: () => attachBtn.click() });
       }
-      items.push({ label: "Generate image", onClick: () => imageBtn.click() });
       if (agentAvailable()) {
         items.push({
           label: "Agent mode: " + (agentActive() ? "on" : "off"),
@@ -7484,35 +7228,6 @@ function wireEvents() {
         });
       }
       showMenu(composerMenuBtn, items);
-    });
-  }
-
-  /* Image generation (feature 3.1/4.3): the image button toggles the prompt bar;
-     Generate opens the enhance + preview modal. */
-  if (imageBtn) imageBtn.addEventListener("click", () => setImageBar(imageBar.hidden));
-  if (imageCancel) imageCancel.addEventListener("click", () => setImageBar(false));
-  if (imageGenerate) imageGenerate.addEventListener("click", () => openImageGen(imagePrompt.value));
-  if (imagePrompt) {
-    imagePrompt.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.isComposing) {
-        e.preventDefault();
-        openImageGen(imagePrompt.value);
-      }
-    });
-  }
-  if (imageModalClose) imageModalClose.addEventListener("click", () => closeModal(imageModal));
-  if (imageModalReenhance) {
-    imageModalReenhance.addEventListener("click", () => enhanceImagePrompt(imageModalPrompt.value));
-  }
-  if (imageModalGenerate) {
-    imageModalGenerate.addEventListener("click", () => {
-      const p = imageModalPrompt.value.trim();
-      if (!p) {
-        setFormError(imageModalError, "Enter an image prompt.");
-        return;
-      }
-      closeModal(imageModal);
-      runImageGeneration(p);
     });
   }
 }

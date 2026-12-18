@@ -264,30 +264,9 @@ merges sequentially and resolves the small additive conflicts in shared files
 
 ## Phase 3 — complete (deployed)
 
-> All Phase 3 items shipped and deployed. See `docs/3.1-imagegen.md`,
-> `docs/3.2-imap.md`, `docs/3.3-calendar.md`, `docs/3.4-maps.md`,
-> `docs/3.5-3.6-speech.md`.
+> All Phase 3 items shipped and deployed. See `docs/3.2-imap.md`,
+> `docs/3.3-calendar.md`, `docs/3.4-maps.md`, `docs/3.5-3.6-speech.md`.
 
-### 3.1 Image generation — ✅ done (app side deployed; ComfyUI on the Proxmox box)
-- **External providers out** (owner isn't getting one; OpenCode Go has no
-  image-output model) → **self-host** on the Proxmox box.
-- **GPU:** GTX 1650 Ti Mobile (Turing, CC 7.5, 4 GB), driver 615.71.09 — fully
-  supported by **current CUDA 13 / PyTorch cu128**. SD-Turbo ~4.5–5 s @512² warm;
-  SDXL/Flux don't fit 4 GB.
-- **Runtime:** **ComfyUI** in an **LXC with device passthrough**, run with
-  `--force-fp32` (fp16 produced NaN/black on this GPU). The Go client talks to
-  ComfyUI's **native API** directly (`POST /prompt` → poll `GET /history/{id}` →
-  `GET /view`); the OpenAI-compatible shim is no longer required.
-- **Gate: PASSED (2026-10-10)** — 4.5–5 s warm on CT 101 (`comfyui.local:8188`).
-- **App side shipped:** `internal/imagegen` client, new **`images` table**
-  (owner-scoped BLOB) + `messages.images` reference, `POST /api/images`,
-  `GET`/`DELETE /api/images/{id}`, settings (`imagegen_*`), janitor wiring, and a
-  composer **Generate image** affordance + Settings → Integrations block.
-- **Env:** `MYOGCHAT_IMAGEGEN_URL`, `MYOGCHAT_IMAGEGEN_TOKEN` (DB overrides;
-  token encrypted). See `docs/3.1-imagegen.md`.
-- **See `docs/SCOPING.md` §3.1 and `docs/research/3.1-imagegen-recheck.md`.**
-- **Gap:** the live ComfyUI round-trip wasn't run from the dev workstation
-  (fake-server tests only) — smoke-test against the LXC.
 
 ### 3.2 IMAP email — ✅ done (read-only)
 - **Read/search** mail via **app-specific passwords** (Gmail/iCloud/**Zoho Pro
@@ -352,16 +331,6 @@ merges sequentially and resolves the small additive conflicts in shared files
 - Sent user messages render file type-icon + name + size chips from the metadata
   already on `messages.attachments`. **No byte storage.**
 
-### 4.3 Image generation flow
-- **4.3a Prompt enhancement — ✅ done:** `POST /api/images/enhance` rewrites a
-  brief into a rich SD-Turbo prompt (LLM via the caller's key; deterministic
-  template fallback with `enhanced:false`). The SPA shows a preview & edit modal
-  before generating.
-- **4.3b `generate_image` model tool — ✅ done.** The model calls `generate_image`
-  (`{"prompt"}`) mid-conversation; the image is stored owner-scoped and attached
-  to the assistant message (`messages.images`), so it renders in chat and survives
-  a reload. Registered only when tools are enabled and a ComfyUI backend is
-  configured (see `API_CONTRACT.md` §16.5).
 
 ### 4.4 Settings IA + UX overhaul — ✅ done
 - Settings categorized into Account / Appearance / AI & access / Integrations /
@@ -529,7 +498,7 @@ merges sequentially and resolves the small additive conflicts in shared files
   source `created_at` preserved. One transaction; an anchor outside the
   conversation, or another user's chat, is `404`; above 5,000 copied messages it
   is `413` and writes nothing. No upstream call, no title generation.
-- Attachment, image and artifact references are copied as references — the rows
+- Attachment and artifact references are copied as references — the rows
   are user-scoped, so no bytes are duplicated and nothing crosses users. Known
   trade-off: an artifact row dies with the source conversation, so a fork's
   artifact chips `404` after the source is deleted (see the doc).

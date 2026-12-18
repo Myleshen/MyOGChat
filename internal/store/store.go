@@ -142,19 +142,6 @@ CREATE TABLE IF NOT EXISTS mail_accounts (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS images (
-  id         TEXT PRIMARY KEY,
-  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  prompt     TEXT NOT NULL,
-  model      TEXT,
-  mime       TEXT NOT NULL,
-  width      INTEGER NOT NULL,
-  height     INTEGER NOT NULL,
-  size       INTEGER NOT NULL,
-  data       BLOB NOT NULL,
-  created_at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_images_user ON images(user_id);
 CREATE TABLE IF NOT EXISTS artifacts (
   id              TEXT PRIMARY KEY,
   user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -288,23 +275,22 @@ type ConversationHit struct {
 
 // Message mirrors a row of the messages table.
 type Message struct {
-	ID               string           `json:"id"`
-	ConversationID   string           `json:"conversation_id"`
-	Role             string           `json:"role"`
-	Content          string           `json:"content"`
-	Reasoning        *string          `json:"reasoning"`
-	Model            *string          `json:"model"`
-	PromptTokens     *int64           `json:"prompt_tokens"`
-	CompletionTokens *int64           `json:"completion_tokens"`
-	CachedTokens     *int64           `json:"cached_tokens"`
-	CostMicros       *int64           `json:"cost_micros"`
-	ReasoningTokens  *int64           `json:"reasoning_tokens"`
-	DurationMs       *int64           `json:"duration_ms"`
-	Attachments      []AttachedFile   `json:"attachments,omitempty"`
-	Tools            []ToolActivity   `json:"tools,omitempty"`
-	Images           []GeneratedImage `json:"images,omitempty"`
-	Artifacts        []ArtifactRef    `json:"artifacts,omitempty"`
-	CreatedAt        int64            `json:"created_at"`
+	ID               string         `json:"id"`
+	ConversationID   string         `json:"conversation_id"`
+	Role             string         `json:"role"`
+	Content          string         `json:"content"`
+	Reasoning        *string        `json:"reasoning"`
+	Model            *string        `json:"model"`
+	PromptTokens     *int64         `json:"prompt_tokens"`
+	CompletionTokens *int64         `json:"completion_tokens"`
+	CachedTokens     *int64         `json:"cached_tokens"`
+	CostMicros       *int64         `json:"cost_micros"`
+	ReasoningTokens  *int64         `json:"reasoning_tokens"`
+	DurationMs       *int64         `json:"duration_ms"`
+	Attachments      []AttachedFile `json:"attachments,omitempty"`
+	Tools            []ToolActivity `json:"tools,omitempty"`
+	Artifacts        []ArtifactRef  `json:"artifacts,omitempty"`
+	CreatedAt        int64          `json:"created_at"`
 }
 
 // ToolActivity is one tool call's display state persisted as a JSON array on
@@ -337,33 +323,6 @@ type AttachedFile struct {
 	Name string `json:"name"`
 	Mime string `json:"mime,omitempty"`
 	Size int64  `json:"size"`
-}
-
-// GeneratedImage is the display metadata of an image generated into a message
-// (3.1). The bytes live in the images table; a message stores only a reference
-// so history reloads can render it with GET /api/images/{id}.
-type GeneratedImage struct {
-	ID     string `json:"id"`
-	Prompt string `json:"prompt"`
-	Mime   string `json:"mime,omitempty"`
-	Width  int    `json:"width"`
-	Height int    `json:"height"`
-	Size   int64  `json:"size"`
-}
-
-// Image mirrors a row of the images table (3.1). Data holds the PNG bytes;
-// it is never serialized to JSON.
-type Image struct {
-	ID        string `json:"id"`
-	UserID    string `json:"-"`
-	Prompt    string `json:"prompt"`
-	Model     string `json:"model,omitempty"`
-	Mime      string `json:"mime"`
-	Width     int    `json:"width"`
-	Height    int    `json:"height"`
-	Size      int64  `json:"size"`
-	Data      []byte `json:"-"`
-	CreatedAt int64  `json:"created_at"`
 }
 
 // ArtifactRef is the display metadata of a file the agent produced into a
@@ -536,6 +495,18 @@ func (s *Store) migrate() error {
 	if _, err := s.db.Exec(pushSubscriptionsSchema); err != nil {
 		return err
 	}
+	// Image generation (3.1) was removed: drop its table and the message column
+	// left behind by older databases.
+	if _, err := s.db.Exec(`DROP TABLE IF EXISTS images`); err != nil {
+		return err
+	}
+	if cols, err := s.columns("messages"); err != nil {
+		return err
+	} else if cols["images"] {
+		if _, err := s.db.Exec(`ALTER TABLE messages DROP COLUMN images`); err != nil {
+			return err
+		}
+	}
 	steps := []struct {
 		table, column, ddl string
 	}{
@@ -556,7 +527,6 @@ func (s *Store) migrate() error {
 		// Global user memory (6.8): additive; existing users start with none.
 		{"users", "memory", `ALTER TABLE users ADD COLUMN memory TEXT NOT NULL DEFAULT ''`},
 		{"users", "memory_updated_at", `ALTER TABLE users ADD COLUMN memory_updated_at INTEGER`},
-		{"messages", "images", `ALTER TABLE messages ADD COLUMN images TEXT`},
 		{"messages", "artifacts", `ALTER TABLE messages ADD COLUMN artifacts TEXT`},
 		{"attachments", "status", `ALTER TABLE attachments ADD COLUMN status TEXT NOT NULL DEFAULT 'ready'`},
 		{"attachments", "error", `ALTER TABLE attachments ADD COLUMN error TEXT`},
@@ -1242,16 +1212,16 @@ func (s *Store) DeleteOlderThan(ctx context.Context, cutoff int64) (int64, error
 
 const messageCols = "id, conversation_id, role, content, reasoning, model, " +
 	"prompt_tokens, completion_tokens, cached_tokens, cost_micros, " +
-	"reasoning_tokens, duration_ms, attachments, tools, images, artifacts, created_at"
+	"reasoning_tokens, duration_ms, attachments, tools, artifacts, created_at"
 
 func scanMessage(sc scanner) (Message, error) {
 	var m Message
-	var reasoning, model, attachments, tools, images, artifacts sql.NullString
+	var reasoning, model, attachments, tools, artifacts sql.NullString
 	var promptTokens, completionTokens, cachedTokens, costMicros sql.NullInt64
 	var reasoningTokens, durationMs sql.NullInt64
 	err := sc.Scan(&m.ID, &m.ConversationID, &m.Role, &m.Content,
 		&reasoning, &model, &promptTokens, &completionTokens, &cachedTokens,
-		&costMicros, &reasoningTokens, &durationMs, &attachments, &tools, &images, &artifacts, &m.CreatedAt)
+		&costMicros, &reasoningTokens, &durationMs, &attachments, &tools, &artifacts, &m.CreatedAt)
 	if err != nil {
 		return Message{}, err
 	}
@@ -1270,9 +1240,6 @@ func scanMessage(sc scanner) (Message, error) {
 	if tools.Valid && tools.String != "" {
 		// Same contract as attachments: malformed JSON is dropped, not fatal.
 		_ = json.Unmarshal([]byte(tools.String), &m.Tools)
-	}
-	if images.Valid && images.String != "" {
-		_ = json.Unmarshal([]byte(images.String), &m.Images)
 	}
 	if artifacts.Valid && artifacts.String != "" {
 		_ = json.Unmarshal([]byte(artifacts.String), &m.Artifacts)
@@ -1294,20 +1261,16 @@ func insertMessage(ctx context.Context, ex execContexter, m *Message) error {
 	if err != nil {
 		return err
 	}
-	images, err := marshalJSON(m.Images)
-	if err != nil {
-		return err
-	}
 	artifacts, err := marshalJSON(m.Artifacts)
 	if err != nil {
 		return err
 	}
 	_, err = ex.ExecContext(ctx,
-		`INSERT INTO messages (`+messageCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO messages (`+messageCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		m.ID, m.ConversationID, m.Role, m.Content, nullString(m.Reasoning),
 		nullString(m.Model), nullInt(m.PromptTokens), nullInt(m.CompletionTokens),
 		nullInt(m.CachedTokens), nullInt(m.CostMicros), nullInt(m.ReasoningTokens),
-		nullInt(m.DurationMs), attachments, tools, images, artifacts, m.CreatedAt)
+		nullInt(m.DurationMs), attachments, tools, artifacts, m.CreatedAt)
 	return err
 }
 
@@ -2234,53 +2197,6 @@ func (s *Store) DeleteExpiredGeoCache(ctx context.Context, now int64) (int64, er
 	return res.RowsAffected()
 }
 
-// ---------- images (3.1) ----------
-
-const imageCols = "id, user_id, prompt, model, mime, width, height, size, data, created_at"
-
-func scanImage(sc scanner) (Image, error) {
-	var img Image
-	var model sql.NullString
-	if err := sc.Scan(&img.ID, &img.UserID, &img.Prompt, &model, &img.Mime,
-		&img.Width, &img.Height, &img.Size, &img.Data, &img.CreatedAt); err != nil {
-		return Image{}, err
-	}
-	if model.Valid {
-		img.Model = model.String
-	}
-	return img, nil
-}
-
-// InsertImage stores a generated image (bytes + metadata) for its owner.
-func (s *Store) InsertImage(ctx context.Context, img *Image) error {
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO images (`+imageCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		img.ID, img.UserID, img.Prompt, nullString(&img.Model), img.Mime,
-		img.Width, img.Height, img.Size, img.Data, img.CreatedAt)
-	return err
-}
-
-// GetImage loads one image (including bytes) owned by userID, else ErrNotFound.
-// The owner guard makes cross-user access indistinguishable from a missing row.
-func (s *Store) GetImage(ctx context.Context, id, userID string) (Image, error) {
-	img, err := scanImage(s.db.QueryRowContext(ctx,
-		`SELECT `+imageCols+` FROM images WHERE id = ? AND user_id = ?`, id, userID))
-	if errors.Is(err, sql.ErrNoRows) {
-		return Image{}, ErrNotFound
-	}
-	return img, err
-}
-
-// DeleteImage removes an owner's image. It returns the number of rows removed
-// (0 when not owned by userID).
-func (s *Store) DeleteImage(ctx context.Context, id, userID string) (int64, error) {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM images WHERE id = ? AND user_id = ?`, id, userID)
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
-}
-
 // ---------- calendar accounts (3.3) ----------
 
 // CalendarAccount is one connected calendar per user. Kind is "caldav" or
@@ -2837,16 +2753,6 @@ func scanTriggerWithAccount(sc scanner) (CalendarTrigger, *CalendarAccount, erro
 		CreatedAt: accCreated.Int64, UpdatedAt: accUpdated.Int64,
 	}
 	return t, acc, nil
-}
-
-// DeleteImagesOlderThan purges images created before cutoff (unix ms) across
-// all users, for the retention janitor.
-func (s *Store) DeleteImagesOlderThan(ctx context.Context, cutoff int64) (int64, error) {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM images WHERE created_at < ?`, cutoff)
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
 }
 
 // ---------- artifacts (5.8) ----------

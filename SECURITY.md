@@ -19,7 +19,7 @@ You can expect an initial response within a week.
   AES-GCM (`internal/secret`); the encryption key lives in the SQLite
   `settings` table and is generated on first run.
 - `fetch_url` refuses loopback/private/link-local targets (SSRF guard), but
-  user-configured integration URLs (ComfyUI, Linkwarden, mail, CalDAV) are
+  user-configured integration URLs (Linkwarden, mail, CalDAV) are
   trusted operator configuration and are not filtered.
 - The bash/python sandbox is a convenience feature, not a container boundary.
   Leave `sandbox_enabled` off on untrusted multi-user deployments.

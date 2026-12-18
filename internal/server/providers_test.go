@@ -615,7 +615,7 @@ func TestChatTurnToCustomProvider(t *testing.T) {
 // TestCustomProviderNotUsedForHelpers asserts internal helpers keep bare
 // OpenCode ids and never need a custom provider.
 func TestCustomProviderNotUsedForHelpers(t *testing.T) {
-	for _, id := range []string{titleModel, memoryModel, defaultEnhanceModel} {
+	for _, id := range []string{titleModel, memoryModel} {
 		if strings.Contains(id, "/") {
 			t.Errorf("helper model %q must stay a bare OpenCode id", id)
 		}

@@ -8,7 +8,7 @@ A personal, self-hosted ChatGPT-style web app (installable PWA) backed by an
 [OpenCode Go](https://opencode.ai/docs/go/) subscription. One static Go binary
 with no runtime dependencies, SQLite storage, ~24 MB RSS at idle — comfortable on
 a Raspberry Pi 4B. Optional features need local services (Docker for the
-sandbox/OCR, an HTTP STT/TTS service, ComfyUI for images) — see the per-feature
+sandbox/OCR, an HTTP STT/TTS service) — see the per-feature
 docs under [`docs/`](docs/).
 
 ## Features
@@ -53,8 +53,6 @@ docs under [`docs/`](docs/).
   the app opens and runs an agent conversation for it, with quiet hours, a dedupe
   ledger and quota/busy/late skips
   ([`docs/6.0-calendar-triggers.md`](docs/6.0-calendar-triggers.md))
-- **Image generation** — `generate_image` tool and a prompt-enhance step against
-  a self-hosted ComfyUI backend ([`docs/3.1-imagegen.md`](docs/3.1-imagegen.md))
 - **Speech** — microphone transcription (whisper.cpp) and reply read-aloud
   (Piper) through persistent HTTP services
   ([`docs/3.5-3.6-speech.md`](docs/3.5-3.6-speech.md))

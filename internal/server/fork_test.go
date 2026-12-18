@@ -34,7 +34,6 @@ func forkChat(t *testing.T, st *store.Store, owner store.User, convID, title str
 			CachedTokens: int64ptr(3), CostMicros: int64ptr(44),
 			ReasoningTokens: int64ptr(5), DurationMs: int64ptr(66),
 			Tools:     []store.ToolActivity{{Name: "web_search", Status: "done", Summary: "1 result"}},
-			Images:    []store.GeneratedImage{{ID: "img-1", Prompt: "a cat", Mime: "image/png", Width: 2, Height: 2, Size: 9}},
 			Artifacts: []store.ArtifactRef{{ID: "art-1", Name: "out.csv", Mime: "text/csv", Size: 6}},
 			CreatedAt: 20},
 		{ID: convID + "-m3", Role: "user", Content: "three",
@@ -85,7 +84,7 @@ func forkMessages(t *testing.T, h http.Handler, cookie *http.Cookie, convID stri
 // head of the transcript (inclusive) is copied, the tail is not, and the source
 // is untouched.
 func TestForkConversationMiddle(t *testing.T) {
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	seedActiveUser(t, st, "u-alice", "alice", false)
 	alice := store.User{ID: "u-alice"}
 	src := forkChat(t, st, alice, "c1", "Deep work", false)
@@ -152,7 +151,7 @@ func TestForkConversationMiddle(t *testing.T) {
 
 // TestForkConversationFirst copies exactly one message.
 func TestForkConversationFirst(t *testing.T) {
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	seedActiveUser(t, st, "u-alice", "alice", false)
 	forkChat(t, st, store.User{ID: "u-alice"}, "c1", "", false)
 
@@ -178,7 +177,7 @@ func TestForkConversationFirst(t *testing.T) {
 
 // TestForkConversationLast copies the whole transcript.
 func TestForkConversationLast(t *testing.T) {
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	seedActiveUser(t, st, "u-alice", "alice", false)
 	forkChat(t, st, store.User{ID: "u-alice"}, "c1", "Whole", false)
 
@@ -198,7 +197,7 @@ func TestForkConversationLast(t *testing.T) {
 // TestForkCopiesMessageFields checks every persisted field travels with the
 // copy, including the attachment/artifact/image references.
 func TestForkCopiesMessageFields(t *testing.T) {
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	seedActiveUser(t, st, "u-alice", "alice", false)
 	forkChat(t, st, store.User{ID: "u-alice"}, "c1", "Fields", false)
 
@@ -222,9 +221,6 @@ func TestForkCopiesMessageFields(t *testing.T) {
 	if len(m.Tools) != 1 || m.Tools[0].Name != "web_search" {
 		t.Errorf("tools not copied: %+v", m.Tools)
 	}
-	if len(m.Images) != 1 || m.Images[0].ID != "img-1" {
-		t.Errorf("images not copied: %+v", m.Images)
-	}
 	if len(m.Artifacts) != 1 || m.Artifacts[0].ID != "art-1" {
 		t.Errorf("artifacts not copied: %+v", m.Artifacts)
 	}
@@ -236,7 +232,7 @@ func TestForkCopiesMessageFields(t *testing.T) {
 // TestForkConversationUnknownMessageIs404 covers a message id that is missing,
 // or that lives in a different conversation of the same user.
 func TestForkConversationUnknownMessageIs404(t *testing.T) {
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	seedActiveUser(t, st, "u-alice", "alice", false)
 	alice := store.User{ID: "u-alice"}
 	forkChat(t, st, alice, "c1", "One", false)
@@ -261,7 +257,7 @@ func TestForkConversationUnknownMessageIs404(t *testing.T) {
 // TestForkConversationOtherUserIs404 checks another user's conversation is
 // indistinguishable from a missing one.
 func TestForkConversationOtherUserIs404(t *testing.T) {
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	seedActiveUser(t, st, "u-alice", "alice", false)
 	seedActiveUser(t, st, "u-bob", "bob", false)
 	forkChat(t, st, store.User{ID: "u-alice"}, "c1", "Alice", false)
@@ -282,7 +278,7 @@ func TestForkConversationOtherUserIs404(t *testing.T) {
 
 // TestForkConversationTooLargeIs413 refuses a copy above the message cap.
 func TestForkConversationTooLargeIs413(t *testing.T) {
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	seedActiveUser(t, st, "u-alice", "alice", false)
 	alice := store.User{ID: "u-alice"}
 	ctx := context.Background()
@@ -319,7 +315,7 @@ func TestForkConversationTooLargeIs413(t *testing.T) {
 // TestForkAgentConversationKeepsModeWithoutWorkspace forks an agent chat: the
 // copy stays agent-mode and gets no workspace directory.
 func TestForkAgentConversationKeepsModeWithoutWorkspace(t *testing.T) {
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	seedActiveUser(t, st, "u-alice", "alice", false)
 	root := t.TempDir()
 	srv.sbx = sandbox.NewRunner(sandbox.Config{WorkDir: root})
@@ -355,7 +351,7 @@ func TestForkAgentConversationKeepsModeWithoutWorkspace(t *testing.T) {
 // TestForkIsIndependentOfSource proves edits and deletes on either side leave
 // the other alone.
 func TestForkIsIndependentOfSource(t *testing.T) {
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	seedActiveUser(t, st, "u-alice", "alice", false)
 	forkChat(t, st, store.User{ID: "u-alice"}, "c1", "Split", false)
 
@@ -401,7 +397,7 @@ func TestForkIsIndependentOfSource(t *testing.T) {
 // TestForkSharesAttachmentAndArtifactBytes checks a fork copies the references
 // (no duplicated blobs) and can still download the same artifact.
 func TestForkSharesAttachmentAndArtifactBytes(t *testing.T) {
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	seedActiveUser(t, st, "u-alice", "alice", false)
 	forkChat(t, st, store.User{ID: "u-alice"}, "c1", "Refs", false)
 	if err := st.InsertAttachment(context.Background(), &store.Attachment{
@@ -435,7 +431,7 @@ func TestForkSharesAttachmentAndArtifactBytes(t *testing.T) {
 
 // TestForkRouteRegistered checks the route exists and sits behind auth.
 func TestForkRouteRegistered(t *testing.T) {
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	seedActiveUser(t, st, "u-alice", "alice", false)
 	h := srv.Handler()
 	rr := doJSON(t, h, nil, http.MethodPost, "/api/conversations/c1/fork",

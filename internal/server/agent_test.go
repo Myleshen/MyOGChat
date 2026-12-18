@@ -342,7 +342,7 @@ func TestAgentDiskGuard(t *testing.T) {
 // a normal chat (no queue, no agent block) and is exposed in the settings API.
 func TestAgentKillSwitch(t *testing.T) {
 	ctx := context.Background()
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	seedActiveUser(t, st, "u-admin", "admin", true)
 	h := srv.Handler()
 	cookie := login(t, h, "admin")
@@ -451,7 +451,7 @@ func TestAgentToolsSwitchDisablesAgentMode(t *testing.T) {
 // TestMeExposesAgentEnabled proves every user (not just admins) can read the
 // server-wide switches from their session endpoint.
 func TestMeExposesAgentEnabled(t *testing.T) {
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	seedActiveUser(t, st, "u-admin", "admin", true)
 	seedActiveUser(t, st, "u-bob", "bob", false)
 	h := srv.Handler()
@@ -500,7 +500,7 @@ func TestMeExposesAgentEnabled(t *testing.T) {
 
 // TestAgentModePatchAndScoping covers the PATCH/GET round-trip and owner scoping.
 func TestAgentModePatchAndScoping(t *testing.T) {
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	seedActiveUser(t, st, "u-alice", "alice", false)
 	seedActiveUser(t, st, "u-bob", "bob", false)
 	h := srv.Handler()
@@ -561,7 +561,7 @@ func TestAgentModePatchAndScoping(t *testing.T) {
 // in one conversation reuse the stored row, the same bytes in another
 // conversation are stored separately.
 func TestArtifactDedupe(t *testing.T) {
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	seedActiveUser(t, st, "u-alice", "alice", false)
 	ctx := context.Background()
 	for _, id := range []string{"c1", "c2"} {
@@ -598,7 +598,7 @@ func TestArtifactDedupe(t *testing.T) {
 
 // TestAgentWorkspaceEndpoints covers listing sizes/scoping and deletion.
 func TestAgentWorkspaceEndpoints(t *testing.T) {
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	seedActiveUser(t, st, "u-alice", "alice", false)
 	seedActiveUser(t, st, "u-bob", "bob", false)
 	root := t.TempDir()
@@ -668,7 +668,7 @@ func TestAgentWorkspaceEndpoints(t *testing.T) {
 // agent workspace becomes unreachable once the row is gone (the workspace
 // endpoint needs the conversation), so the delete must remove it too.
 func TestDeleteConversationRemovesWorkspace(t *testing.T) {
-	srv, st := newImageTestServer(t, "")
+	srv, st := newTestServer(t)
 	seedActiveUser(t, st, "u-alice", "alice", false)
 	root := t.TempDir()
 	srv.sbx = sandbox.NewRunner(sandbox.Config{WorkDir: root})

@@ -23,6 +23,13 @@ All notable changes to MyOGChat. Releases are tagged on `main`; each one ships a
   events and open tasks with add/delete forms. Existing Google connections must
   reconnect once to grant the new scopes.
 
+### Removed
+
+- **Image generation** (ComfyUI integration, `generate_image` tool, image
+  prompt enhancement, `/api/images*` endpoints, Settings image block, composer
+  image UI, and the `images` table / `messages.images` column). Existing
+  databases drop the table and column on startup.
+
 ## [v0.2.1] - 2026-11-22
 
 ### Fixed

@@ -84,10 +84,6 @@ type config struct {
 	// Speech (features 3.5 / 3.6).
 	speech server.SpeechDefaults
 
-	// Self-hosted image generation (feature 3.1).
-	imagegenURL   string
-	imagegenToken string
-
 	// Per-user Linkwarden (2.8) optional env fallback (both required to apply).
 	linkwardenURL   string
 	linkwardenToken string
@@ -394,10 +390,6 @@ func loadConfig() (config, error) {
 		ocrVisionMaxTokens: ocr.DefaultVisionMaxTokens,
 		ocrVisionTimeout:   ocr.DefaultVisionTimeout,
 		ocrMaxImageDim:     ocr.DefaultMaxImageDim,
-		// Self-hosted image generation (feature 3.1). Unset by default; the
-		// admin can also set the URL/token in Settings → Integrations.
-		imagegenURL:   os.Getenv("MYOGCHAT_IMAGEGEN_URL"),
-		imagegenToken: os.Getenv("MYOGCHAT_IMAGEGEN_TOKEN"),
 		// Per-user Linkwarden (2.8) env fallback; each user can store their own.
 		linkwardenURL:   os.Getenv("LINKWARDEN_URL"),
 		linkwardenToken: os.Getenv("LINKWARDEN_TOKEN"),
@@ -732,7 +724,7 @@ func run(cfg config, log *slog.Logger) error {
 		Region:   cfg.mapsRegion,
 		Units:    cfg.mapsUnits,
 		Limit:    cfg.mapsLimit,
-	}, sbx, ocrEngine, ocrEngineName, vision != nil, cfg.speech, cfg.imagegenURL, cfg.imagegenToken,
+	}, sbx, ocrEngine, ocrEngineName, vision != nil, cfg.speech,
 		cfg.linkwardenURL, cfg.linkwardenToken, server.GoogleCalendar{
 			ClientID:     cfg.googleClientID,
 			ClientSecret: cfg.googleClientSecret,
@@ -777,7 +769,6 @@ func run(cfg config, log *slog.Logger) error {
 		"tts", cfg.speech.TTSURL != "",
 		"tts_url", cfg.speech.TTSURL,
 		"tts_format", cfg.speech.TTSFormat,
-		"imagegen_url", cfg.imagegenURL,
 		"linkwarden_url", cfg.linkwardenURL,
 		"linkwarden_token", cfg.linkwardenToken != "",
 		"google_calendar", cfg.googleClientID != "" && cfg.googleClientSecret != "",
@@ -868,12 +859,6 @@ func janitor(ctx context.Context, st *store.Store, retentionDays int, sbx *sandb
 			log.Error("retention janitor", "error", err)
 		} else if g > 0 {
 			log.Info("retention janitor purged geo cache", "count", g)
-		}
-		// Generated images share the retention window too (3.1).
-		if img, err := st.DeleteImagesOlderThan(ctx, cutoff); err != nil {
-			log.Error("retention janitor", "error", err)
-		} else if img > 0 {
-			log.Info("retention janitor purged images", "count", img, "cutoff", cutoff)
 		}
 		// Agent-produced artifacts share the retention window too (5.8).
 		if art, err := st.DeleteArtifactsOlderThan(ctx, cutoff); err != nil {
