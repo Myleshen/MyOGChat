@@ -4,7 +4,7 @@ All notable changes to MyOGChat. Releases are tagged on `main`; each one ships a
 `linux/arm64` binary plus digest-pinned sandbox images (see
 [`docs/6.1-release-ci.md`](docs/6.1-release-ci.md)).
 
-## Unreleased
+## [v0.5.0] - 2026-12-20
 
 ### Fixed
 
@@ -29,6 +29,11 @@ All notable changes to MyOGChat. Releases are tagged on `main`; each one ships a
   prompt enhancement, `/api/images*` endpoints, Settings image block, composer
   image UI, and the `images` table / `messages.images` column). Existing
   databases drop the table and column on startup.
+
+### Changed
+
+- **Dependencies**: `github.com/emersion/go-webdav` 0.7.0 → 0.8.1 (#39) and
+  `modernc.org/sqlite` 1.62.0 → 1.64.0 (#38).
 
 ## [v0.2.1] - 2026-11-22
 
